@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Skyline Underground — Edição Brian R34</title>
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- TELA INICIAL -->
+  <div id="start-screen">
+    <div class="brand-block">
+      <div class="brand-badge">Edição Especial • 100% Local &amp; Offline</div>
+      <h1 class="brand-title">SKYLINE <span>UNDERGROUND</span></h1>
+      <p class="brand-sub">
+        Assuma o volante do lendário <b>Nissan Skyline GT-R R34 do Brian</b> nas ruas noturnas de Bayview.
+        Mundo aberto com neon, drift, nitro, trânsito, perseguição policial, corridas de rua e garagem completa com clássicos do Velozes &amp; Furiosos.
+      </p>
+
+      <div class="menu-actions">
+        <button id="btn-play-free" class="btn-neon btn-primary">▶ Dirigir na Cidade (Mundo Aberto)</button>
+        <button id="btn-play-race" class="btn-neon btn-magenta">🏁 Corrida de Rua — Sprint de Bayview</button>
+        <button id="btn-play-drift" class="btn-neon btn-orange">🔥 Modo Drift — Desafio Drift King</button>
+        <button id="btn-play-garage" class="btn-neon btn-green">🔧 Abrir Garagem &amp; Customização</button>
+      </div>
+    </div>
+
+    <div class="controls-strip">
+      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ou <kbd>Setas</kbd> Dirigir</span>
+      <span><kbd>Espaço</kbd> Freio de Mão / Drift</span>
+      <span><kbd>Shift</kbd> Nitro NOS</span>
+      <span><kbd>C</kbd> Câmera</span>
+      <span><kbd>G</kbd> Garagem</span>
+      <span><kbd>M</kbd> Corridas</span>
+      <span><kbd>P</kbd> Chamar Polícia</span>
+      <span><kbd>N</kbd> Trocar Música</span>
+      <span><kbd>R</kbd> Reposicionar</span>
+    </div>
+  </div>
+
+  <!-- HUD PRINCIPAL -->
+  <div id="hud-root" class="hidden">
+    <!-- Superior Esquerdo: Info do Carro, Ações Rápidas e Rádio -->
+    <div class="hud-top-left">
+      <div class="info-pill">
+        <div id="hud-car-name">Nissan Skyline GT-R R34</div>
+        <div id="hud-money">R$ 12.000</div>
+      </div>
+
+      <div class="quick-actions">
+        <button id="hud-btn-garage" class="quick-btn">🔧 Garagem [G]</button>
+        <button id="hud-btn-events" class="quick-btn">🏁 Eventos [M]</button>
+        <button id="hud-btn-police" class="quick-btn">🚨 Polícia [P]</button>
+      </div>
+
+      <div class="radio-box">
+        <div class="radio-header">
+          <span>📻 RÁDIO BAYVIEW FM</span>
+          <span>[N] Próxima</span>
+        </div>
+        <div id="radio-title">Long Road to Vice (Tributo GTA VI)</div>
+        <div id="radio-artist">Rádio Bayview FM • 124 BPM</div>
+        <div class="radio-controls">
+          <button id="radio-prev" title="Anterior">⏮</button>
+          <button id="radio-play" title="Tocar / Pausar">⏸</button>
+          <button id="radio-next" title="Próxima">⏭</button>
+          <button id="radio-mute" title="Mudo">🔊</button>
+          <button id="radio-load-mp3" class="btn-mp3" title="Carregar músicas MP3 do seu computador">+ MP3</button>
+        </div>
+        <input id="mp3-file-input" type="file" accept="audio/*" multiple class="hidden" />
+      </div>
+    </div>
+
+    <!-- Superior Centro: Polícia, Evento, Drift e Avisos -->
+    <div class="hud-top-center">
+      <div id="police-box" class="hidden">
+        <div id="police-heat">PERSEGUIÇÃO • HEAT ★☆☆☆☆</div>
+        <div id="police-status">POLÍCIA NA COLA!</div>
+        <div class="police-bar-bg">
+          <div id="police-bar-fill"></div>
+        </div>
+      </div>
+
+      <div id="event-box" class="hidden">
+        <div id="event-title">SPRINT DE BAYVIEW</div>
+        <div id="event-meta"></div>
+      </div>
+
+      <div id="drift-box" class="hidden">
+        <span id="drift-label">DRIFT</span>
+        <span id="drift-score">+0</span>
+        <span id="drift-mult">x1</span>
+      </div>
+
+      <div id="toast-banner" class="hidden"></div>
+    </div>
+
+    <div id="countdown-banner" class="hidden">3</div>
+    <div id="world-prompt" class="hidden">Aperte [E] para iniciar</div>
+
+    <!-- Inferior Esquerdo: Minimapa -->
+    <div class="hud-bottom-left">
+      <div class="minimap-frame">
+        <canvas id="minimap-canvas" width="176" height="176"></canvas>
+      </div>
+      <div class="minimap-legend">
+        <span><i class="dot" style="background:#00ff88"></i>Garagem</span>
+        <span><i class="dot" style="background:#00d4ff"></i>Sprint</span>
+        <span><i class="dot" style="background:#ff22aa"></i>Circuito</span>
+        <span><i class="dot" style="background:#ff8800"></i>Drift</span>
+      </div>
+    </div>
+
+    <!-- Inferior Direito: Velocímetro + Tacômetro + Barra Nitro -->
+    <div class="hud-bottom-right">
+      <div class="gauge-cluster">
+        <canvas id="tach-canvas" width="176" height="176"></canvas>
+        <div class="gauge-center">
+          <div id="hud-speed">0</div>
+          <div class="speed-unit">KM/H</div>
+          <div id="hud-gear">1</div>
+        </div>
+      </div>
+
+      <div class="nitro-box">
+        <div class="nitro-header">
+          <span>NITRO NOS</span>
+          <span>[SHIFT]</span>
+        </div>
+        <div class="nitro-track">
+          <div id="hud-nitro-fill"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- OVERLAY DA GARAGEM -->
+  <div id="garage-overlay" class="hidden">
+    <!-- Painel Esquerdo: Seleção de Carros -->
+    <div class="garage-panel">
+      <div class="garage-header">
+        <h2>GARAGEM UNDERGROUND</h2>
+        <span id="garage-money">R$ 12.000</span>
+      </div>
+      <div id="garage-car-list"></div>
+      <button id="btn-close-garage" class="btn-neon btn-primary" style="text-align:center;margin-top:auto;">
+        SAIR PARA AS RUAS [ESC]
+      </button>
+    </div>
+
+    <!-- Painel Direito: Customização & Upgrades -->
+    <div class="garage-panel">
+      <div id="garage-car-title">Nissan Skyline GT-R R34</div>
+      <div id="garage-car-subtitle">Edição Brian O'Conner</div>
+      <button id="garage-action-btn" class="btn-neon" style="text-align:center;">EQUIPAR</button>
+
+      <div id="garage-stats"></div>
+
+      <div class="section-title">Customização Visual</div>
+      <div id="garage-visual-controls"></div>
+
+      <div class="section-title">Upgrades de Performance</div>
+      <div id="garage-upgrades"></div>
+    </div>
+  </div>
+
+  <!-- MODAL DE EVENTOS RÁPIDOS -->
+  <div id="events-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>🏁 EVENTOS DE BAYVIEW</h2>
+      <div id="events-list"></div>
+      <button id="btn-close-events" class="btn-neon btn-small">FECHAR [ESC]</button>
+    </div>
+  </div>
+
+  <!-- MODAL DE RESULTADO -->
+  <div id="result-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2 id="result-title">VITÓRIA!</h2>
+      <div id="result-body"></div>
+      <button id="btn-close-result" class="btn-neon btn-primary" style="text-align:center;">CONTINUAR</button>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
