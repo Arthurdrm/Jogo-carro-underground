@@ -1,0 +1,11 @@
+=== COMO TOCAR A MÚSICA REAL "GTA 6 - FLOWER IN A HURRICANE" ===
+
+Por questões de direitos autorais, o arquivo MP3 oficial não vem pré-embutido no repositório.
+
+Para tocar a música original automaticamente no rádio do jogo:
+1. Coloque o seu arquivo MP3 nesta pasta ("musicas/") com o nome exato:
+   flower-in-a-hurricane.mp3
+2. Ao abrir o jogo, ela será detectada automaticamente como a Faixa #1!
+
+Alternativa instantânea:
+- Você também pode simplesmente ARRASTAR E SOLTAR qualquer arquivo .mp3 diretamente na janela do jogo ou clicar no botão "+ MP3" no Rádio.

@@ -3,8 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Skyline Underground — Edição Brian R34</title>
+  <title>Skyline Underground — Edição Brian R34 (Remastered)</title>
   <link rel="stylesheet" href="./css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.min.js"
+      }
+    }
+  </script>
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
@@ -53,15 +60,16 @@
         <button id="hud-btn-garage" class="quick-btn">🔧 Garagem [G]</button>
         <button id="hud-btn-events" class="quick-btn">🏁 Eventos [M]</button>
         <button id="hud-btn-police" class="quick-btn">🚨 Polícia [P]</button>
+        <button id="hud-btn-bloom" class="quick-btn" title="Alternar efeito Bloom HDR">✨ Ultra</button>
       </div>
 
       <div class="radio-box">
         <div class="radio-header">
-          <span>📻 RÁDIO BAYVIEW FM</span>
+          <span>📻 RÁDIO VICE / BAYVIEW FM</span>
           <span>[N] Próxima</span>
         </div>
-        <div id="radio-title">Long Road to Vice (Tributo GTA VI)</div>
-        <div id="radio-artist">Rádio Bayview FM • 124 BPM</div>
+        <div id="radio-title">Flower in a Hurricane (Tributo 80s Synth)</div>
+        <div id="radio-artist">Vice Radio FM • Estilo Justice / Tame Impala</div>
         <div class="radio-controls">
           <button id="radio-prev" title="Anterior">⏮</button>
           <button id="radio-play" title="Tocar / Pausar">⏸</button>

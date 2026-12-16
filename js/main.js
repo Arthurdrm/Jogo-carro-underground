@@ -1,4 +1,10 @@
 import * as THREE from '../vendor/three/three.module.min.js';
+import { EffectComposer } from '../vendor/three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from '../vendor/three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from '../vendor/three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from '../vendor/three/addons/postprocessing/OutputPass.js';
+
+import { createNightEnvironment } from './environment.js';
 import { getCarById } from './cars-data.js';
 import { buildPlayerCarMesh } from './car-builder.js';
 import { buildNightCity } from './city.js';
@@ -10,30 +16,65 @@ import { GarageController, loadSave, persistSave } from './garage.js';
 import { AudioEngine } from './audio.js';
 import { HudController } from './hud.js';
 
-// --- Inicialização da Cena 3D ---
+// --- Inicialização do Renderizador PBR + Sombras + UnrealBloomPass ---
 const canvas = document.getElementById('game-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.18;
+renderer.toneMappingExposure = 1.12;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x050814);
-scene.fog = new THREE.FogExp2(0x070c1c, 0.0028);
+scene.background = new THREE.Color(0x040712);
+scene.fog = new THREE.FogExp2(0x080e22, 0.0024);
+
+// Environment Map PBR noturno: dá reflexos metálicos reais no Skyline, vidros e poças de chuva!
+scene.environment = createNightEnvironment(renderer);
+scene.environmentIntensity = 1.35;
 
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 1400);
 
-// Iluminação noturna equilibrada (realça pintura metálica prata do Skyline + neon + prédios)
-const hemiLight = new THREE.HemisphereLight(0x88b8ff, 0x222a44, 1.45);
+// Pós-processamento Cinematográfico (Glow Neon Autêntico NFS Underground 2!)
+const composer = new EffectComposer(renderer);
+const renderPass = new RenderPass(scene, camera);
+composer.addPass(renderPass);
+
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.58, // strength: brilho neon forte sem lavar o HUD/carro
+  0.42, // radius
+  0.88  // threshold: apenas luzes HDR (> 0.88) brilham (lanternas, faróis, neon, janelas!)
+);
+composer.addPass(bloomPass);
+
+const outputPass = new OutputPass();
+composer.addPass(outputPass);
+
+let bloomEnabled = true;
+
+// Iluminação noturna equilibrada + Luz principal com sombra acompanhando o carro
+const hemiLight = new THREE.HemisphereLight(0x7aaeff, 0x1b2238, 0.95);
 scene.add(hemiLight);
 
-const moonLight = new THREE.DirectionalLight(0xcce6ff, 1.85);
-moonLight.position.set(120, 180, -90);
+const moonLight = new THREE.DirectionalLight(0xcce4ff, 1.45);
+moonLight.position.set(80, 140, -70);
+moonLight.castShadow = true;
+moonLight.shadow.mapSize.set(1024, 1024);
+moonLight.shadow.camera.near = 10;
+moonLight.shadow.camera.far = 320;
+const d = 32;
+moonLight.shadow.camera.left = -d;
+moonLight.shadow.camera.right = d;
+moonLight.shadow.camera.top = d;
+moonLight.shadow.camera.bottom = -d;
+moonLight.shadow.bias = -0.0005;
 scene.add(moonLight);
+scene.add(moonLight.target);
 
-const fillLight = new THREE.DirectionalLight(0x66aaff, 0.85);
-fillLight.position.set(-140, 100, 140);
+const fillLight = new THREE.DirectionalLight(0xff44bb, 0.45);
+fillLight.position.set(-140, 80, 140);
 scene.add(fillLight);
 
 // --- Sistemas do Jogo ---
@@ -54,7 +95,7 @@ function applyPlayerCar(carId, config) {
     scene.remove(playerCarBuilt.root);
   }
   currentCarDef = getCarById(carId);
-  playerCarBuilt = buildPlayerCarMesh(carId, config);
+  playerCarBuilt = buildPlayerCarMesh(carId, config, { isPlayer: true });
   scene.add(playerCarBuilt.root);
   audio.setEngineType(currentCarDef.engineSound);
 }
@@ -67,11 +108,12 @@ const garage = new GarageController(scene, save, (carId, config) => {
 });
 
 // --- Estado Geral ---
-let gameMode = 'menu'; // menu | playing | garage
-let cameraMode = 0;    // 0: Chase Dinâmica, 1: Baixa Cinematográfica, 2: Capô
+let gameMode = 'menu';
+let cameraMode = 0;
 let cameraPos = new THREE.Vector3(0, 5, 85);
 let cameraLook = new THREE.Vector3(0, 1, 75);
-let menuOrbitAngle = 0.7;
+let cameraShake = 0;
+let menuOrbitAngle = 0.68;
 let lastCountdownShown = 0;
 
 // --- Controles (Teclado + Gamepad) ---
@@ -81,9 +123,7 @@ window.addEventListener('keydown', e => {
   keys[code] = true;
 
   if (gameMode !== 'playing') {
-    if (code === 'Escape' && gameMode === 'garage') {
-      closeGarage();
-    }
+    if (code === 'Escape' && gameMode === 'garage') closeGarage();
     return;
   }
 
@@ -118,7 +158,6 @@ window.addEventListener('keydown', e => {
       }
     }
   } else if (code === 'KeyR') {
-    // Reposiciona no eixo de avenida mais próximo
     const snapX = Math.round(physics.x / 150) * 150 + 75;
     physics.reset(Math.max(-375, Math.min(375, snapX)), physics.z, 0);
     hud.showToast('Carro reposicionado na avenida!', '#00d4ff', 1.6);
@@ -143,6 +182,20 @@ window.addEventListener('keyup', e => {
   keys[e.code] = false;
 });
 
+// Suporte a Arrastar & Soltar (Drag & Drop) de arquivos MP3 em qualquer lugar da janela!
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => {
+  e.preventDefault();
+  const files = Array.from(e.dataTransfer?.files || []).filter(f =>
+    f.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a)$/i.test(f.name)
+  );
+  if (files.length > 0) {
+    audio.init();
+    audio.addLocalMp3Files(files);
+    hud.showToast(`🎵 ${files[0].name} tocando no Rádio!`, '#00ff88', 3.0);
+  }
+});
+
 function readInput() {
   const input = {
     up: !!(keys['KeyW'] || keys['ArrowUp']),
@@ -154,7 +207,6 @@ function readInput() {
     analogSteer: 0,
   };
 
-  // Suporte automático a Gamepad (controle Xbox / PlayStation / genérico)
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   for (const pad of pads) {
     if (!pad) continue;
@@ -165,11 +217,10 @@ function readInput() {
     if (pad.buttons[4]?.pressed || pad.buttons[5]?.pressed || pad.buttons[3]?.pressed) input.nitro = true;
     break;
   }
-
   return input;
 }
 
-// --- Funções de Fluxo de UI ---
+// --- Fluxo de UI ---
 function enterGameMode(startAction = 'freeroam') {
   audio.init();
   document.getElementById('start-screen').classList.add('hidden');
@@ -184,7 +235,7 @@ function enterGameMode(startAction = 'freeroam') {
     startEventById('drift_king');
   } else {
     physics.reset(0, 75, Math.PI * 0.5);
-    hud.showToast('Bem-vindo a Bayview! Dirija livremente ou aperte [M] para Corridas e [G] para Garagem.', '#00d4ff', 4.0);
+    hud.showToast('Bem-vindo a Bayview! Arraste um MP3 na tela ou aperte [M] Corridas / [G] Garagem.', '#00d4ff', 4.2);
   }
 }
 
@@ -202,7 +253,6 @@ function closeGarage() {
   gameMode = 'playing';
   document.getElementById('hud-root').classList.remove('hidden');
   if (playerCarBuilt) playerCarBuilt.root.visible = true;
-  // Coloca o carro recém-saído da garagem na frente dela
   physics.reset(0, 42, Math.PI);
   hud.showToast(`${currentCarDef.name} pronto para as ruas!`, '#00ff88', 2.4);
 }
@@ -210,9 +260,7 @@ function closeGarage() {
 function toggleEventMenu() {
   const modal = document.getElementById('events-modal');
   modal.classList.toggle('hidden');
-  if (!modal.classList.contains('hidden')) {
-    renderEventMenu();
-  }
+  if (!modal.classList.contains('hidden')) renderEventMenu();
 }
 
 function renderEventMenu() {
@@ -280,7 +328,7 @@ function showEventResultModal(res) {
   modal.classList.remove('hidden');
 }
 
-// --- Ligações de Botões da Interface ---
+// --- Ligações de Botões ---
 document.getElementById('btn-play-free').onclick = () => enterGameMode('freeroam');
 document.getElementById('btn-play-race').onclick = () => enterGameMode('sprint');
 document.getElementById('btn-play-drift').onclick = () => enterGameMode('drift');
@@ -296,11 +344,20 @@ document.getElementById('hud-btn-police').onclick = () => {
     hud.showToast('🚨 PERSEGUIÇÃO POLICIAL ATIVADA!', '#ff2244', 2.8);
   }
 };
+const btnBloom = document.getElementById('hud-btn-bloom');
+if (btnBloom) {
+  btnBloom.onclick = () => {
+    bloomEnabled = !bloomEnabled;
+    btnBloom.textContent = bloomEnabled ? '✨ Ultra' : '⚡ Médio';
+    hud.showToast(bloomEnabled ? 'Gráficos ULTRA (Bloom HDR Ativo)' : 'Gráficos MÉDIO (Performance Máxima)', '#00d4ff', 1.8);
+  };
+}
+
 document.getElementById('btn-close-garage').onclick = () => closeGarage();
 document.getElementById('btn-close-events').onclick = () => document.getElementById('events-modal').classList.add('hidden');
 document.getElementById('btn-close-result').onclick = () => document.getElementById('result-modal').classList.add('hidden');
 
-// Controles do Rádio + Carregamento de MP3 Local
+// Controles do Rádio
 const radioTitleEl = document.getElementById('radio-title');
 const radioArtistEl = document.getElementById('radio-artist');
 const btnRadioPlay = document.getElementById('radio-play');
@@ -321,10 +378,7 @@ document.getElementById('radio-prev').onclick = () => { audio.init(); audio.prev
 document.getElementById('radio-next').onclick = () => { audio.init(); audio.nextTrack(); };
 btnRadioPlay.onclick = () => { audio.init(); audio.toggleMusic(); };
 btnRadioMute.onclick = () => { audio.init(); audio.toggleMute(); };
-document.getElementById('radio-load-mp3').onclick = () => {
-  audio.init();
-  mp3Input.click();
-};
+document.getElementById('radio-load-mp3').onclick = () => { audio.init(); mp3Input.click(); };
 mp3Input.onchange = e => {
   if (e.target.files && e.target.files.length > 0) {
     audio.addLocalMp3Files(e.target.files);
@@ -332,14 +386,22 @@ mp3Input.onchange = e => {
   }
 };
 
-// Resize responsivo
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// --- Loop Principal (60 FPS) ---
+function renderFrame() {
+  if (bloomEnabled) {
+    composer.render();
+  } else {
+    renderer.render(scene, camera);
+  }
+}
+
+// --- Loop Principal ---
 let prevTime = performance.now();
 
 function animate(now) {
@@ -351,57 +413,68 @@ function animate(now) {
   city.update(timeSec);
 
   if (gameMode === 'menu') {
-    // Câmera cinematográfica girando ao redor do Skyline R34 na avenida iluminada!
     menuOrbitAngle += dt * 0.28;
     const cx = 0;
     const cz = 75;
     playerCarBuilt.root.visible = true;
     playerCarBuilt.root.position.set(cx, 0, cz);
     playerCarBuilt.root.rotation.y = Math.PI * 0.5;
-    playerCarBuilt.setNitroActive(false, timeSec);
+    playerCarBuilt.setNitroActive(false, timeSec, dt);
+
+    moonLight.position.set(cx + 35, 65, cz - 30);
+    moonLight.target.position.set(cx, 0, cz);
 
     camera.position.set(
-      cx + Math.sin(menuOrbitAngle) * 7.8,
-      2.6 + Math.sin(menuOrbitAngle * 0.7) * 0.4,
-      cz + Math.cos(menuOrbitAngle) * 7.8
+      cx + Math.sin(menuOrbitAngle) * 7.2,
+      2.15 + Math.sin(menuOrbitAngle * 0.7) * 0.35,
+      cz + Math.cos(menuOrbitAngle) * 7.2
     );
-    camera.lookAt(cx, 0.95, cz);
+    camera.lookAt(cx, 0.85, cz);
     particles.update(dt, cx, cz, camera);
-    renderer.render(scene, camera);
+    renderFrame();
     return;
   }
 
   if (gameMode === 'garage') {
     garage.update(dt, camera);
     audio.updateCarAudio(dt, timeSec, physics, trafficPolice, true);
-    renderer.render(scene, camera);
+    renderFrame();
     return;
   }
 
-  // --- Modo Jogando (Mundo Aberto / Corrida / Drift) ---
+  // --- Modo Jogando ---
   const input = readInput();
   const carCfg = save.carConfigs[save.selectedCarId];
   const physRes = physics.update(dt, input, currentCarDef, carCfg.upgrades, city.colliders);
 
-  // Atualiza malha 3D do carro do jogador
+  // Dispara Backfire visual no escapamento ao trocar de marcha em alto RPM!
+  if (physics.justShiftedUp) {
+    playerCarBuilt.triggerBackfire();
+  }
+
   playerCarBuilt.root.position.set(physics.x, 0, physics.z);
   playerCarBuilt.root.rotation.y = physics.yaw;
   playerCarBuilt.bodyTilt.rotation.x = physics.pitchTilt;
   playerCarBuilt.bodyTilt.rotation.z = physics.rollTilt;
   playerCarBuilt.updateWheels(physics.steer, physics.forwardSpeed, dt);
-  playerCarBuilt.setNitroActive(physics.nitroActive, timeSec);
+  playerCarBuilt.setNitroActive(physics.nitroActive, timeSec, dt);
   playerCarBuilt.setBraking(physics.brake > 0 || physics.handbrake);
 
-  // Partículas de Drift e Colisão
-  if (physics.isDrifting || (physics.handbrake && physics.speedKmh > 30)) {
+  // Sombra da luz direcional acompanha o carro do jogador
+  moonLight.position.set(physics.x + 35, 65, physics.z - 30);
+  moonLight.target.position.set(physics.x, 0, physics.z);
+
+  // Partículas + Marcas de pneu (Skidmarks) + Camera Shake
+  if (physics.isDrifting || (physics.handbrake && physics.speedKmh > 28)) {
     particles.emitDriftSmoke(physics.x, physics.z, physics.yaw, 2);
+    particles.addSkidmarks(physics.x, physics.z, physics.yaw, dt);
   }
   if (physics.lastImpactStrength > 0.15 && physics.lastImpactPos) {
-    particles.emitSparks(physics.lastImpactPos.x, physics.lastImpactPos.z, 12);
+    particles.emitSparks(physics.lastImpactPos.x, physics.lastImpactPos.z, 18);
     audio.playImpact(physics.lastImpactStrength);
+    cameraShake = Math.min(0.65, cameraShake + physics.lastImpactStrength * 0.55);
   }
 
-  // Pontuação de Drift depositada -> dá dinheiro + conta no evento de Drift
   if (physRes.bankedDriftPoints > 0) {
     const cash = Math.max(50, Math.round(physRes.bankedDriftPoints * 0.08));
     save.money += cash;
@@ -410,7 +483,7 @@ function animate(now) {
     hud.showToast(`🔥 DRIFT! +${physRes.bankedDriftPoints.toLocaleString('pt-BR')} pts (+R$ ${cash})`, '#ffaa00', 2.2);
   }
 
-  // Atualiza Trânsito e Polícia (desativa polícia durante eventos para corrida limpa)
+  // Trânsito e Polícia
   const inEvent = !!eventManager.activeEvent;
   const tpRes = trafficPolice.update(dt, timeSec, physics, city.colliders, {
     trafficEnabled: !inEvent || eventManager.activeEvent.type === 'sprint',
@@ -424,8 +497,9 @@ function animate(now) {
     hud.showToast('⚡ FINA PERFEITA! +14% NITRO • +R$ 150', '#00ffaa', 1.7);
   }
   if (tpRes.collisionPos) {
-    particles.emitSparks(tpRes.collisionPos.x, tpRes.collisionPos.z, 16);
+    particles.emitSparks(tpRes.collisionPos.x, tpRes.collisionPos.z, 18);
     audio.playImpact(tpRes.collisionStrength);
+    cameraShake = Math.min(0.7, cameraShake + tpRes.collisionStrength * 0.5);
   }
   if (tpRes.chaseStarted) {
     hud.showToast('🚨 POLÍCIA NA COLA! FUJA PELAS AVENIDAS!', '#ff2244', 3.0);
@@ -443,7 +517,7 @@ function animate(now) {
     hud.showToast(`🚔 VOCÊ FOI PRESO! Multa de R$ ${fine.toLocaleString('pt-BR')}`, '#ff2244', 3.6);
   }
 
-  // Atualiza Eventos (Corridas e Desafio Drift)
+  // Eventos
   const evRes = eventManager.update(dt, timeSec, physics);
   if (evRes) {
     if (evRes.type === 'countdown') {
@@ -464,7 +538,6 @@ function animate(now) {
       showEventResultModal(evRes);
     }
   } else if (eventManager.state !== 'countdown') {
-    // Verifica prompts de proximidade no mundo aberto
     const nearbyEv = eventManager.getNearbyTrigger(physics.x, physics.z);
     if (nearbyEv) {
       hud.setPrompt(`Aperte [E] para iniciar: ${nearbyEv.name}`);
@@ -475,47 +548,49 @@ function animate(now) {
     }
   }
 
-  // Atualiza Câmera Dinâmica estilo NFS Underground 2
+  // Câmera Dinâmica com Tremor de Velocidade/Nitro/Impacto
   const fx = -Math.sin(physics.yaw);
   const fz = -Math.cos(physics.yaw);
+  const rx = Math.cos(physics.yaw);
+  const rz = -Math.sin(physics.yaw);
+
+  cameraShake = Math.max(0, cameraShake - dt * 2.2);
+  const speedShake = physics.nitroActive ? 0.08 : (physics.speedKmh > 235 ? 0.035 : 0);
+  const totalShake = cameraShake + speedShake;
+  const sx = (Math.random() - 0.5) * totalShake;
+  const sy = (Math.random() - 0.5) * totalShake;
 
   let targetCamPos, targetLookAt, targetFov;
   if (cameraMode === 0) {
-    // Perseguição dinâmica (afasta com nitro e balança suave no drift)
-    const dist = 7.4 + (physics.speedKmh / 240) * 1.4 + (physics.nitroActive ? 1.1 : 0);
-    const height = 2.75 + (physics.speedKmh / 350) * 0.4;
-    const driftShift = -physics.lateralSpeed * 0.08;
-    const rx = Math.cos(physics.yaw);
-    const rz = -Math.sin(physics.yaw);
+    const dist = 7.1 + (physics.speedKmh / 240) * 1.4 + (physics.nitroActive ? 1.15 : 0);
+    const height = 2.55 + (physics.speedKmh / 350) * 0.35;
+    const driftShift = -physics.lateralSpeed * 0.09;
     targetCamPos = new THREE.Vector3(
       physics.x - fx * dist + rx * driftShift,
       height,
       physics.z - fz * dist + rz * driftShift
     );
-    targetLookAt = new THREE.Vector3(physics.x + fx * 6.5, 1.15, physics.z + fz * 6.5);
-    targetFov = 62 + (physics.speedKmh / 300) * 11 + (physics.nitroActive ? 9 : 0);
+    targetLookAt = new THREE.Vector3(physics.x + fx * 6.8, 1.05, physics.z + fz * 6.8);
+    targetFov = 62 + (physics.speedKmh / 300) * 12 + (physics.nitroActive ? 10 : 0);
   } else if (cameraMode === 1) {
-    // Baixa cinematográfica (realça neon e 4 lanternas do Skyline!)
-    const dist = 5.6 + (physics.nitroActive ? 0.7 : 0);
-    targetCamPos = new THREE.Vector3(physics.x - fx * dist, 1.65, physics.z - fz * dist);
-    targetLookAt = new THREE.Vector3(physics.x + fx * 8.0, 0.95, physics.z + fz * 8.0);
+    const dist = 5.4 + (physics.nitroActive ? 0.7 : 0);
+    targetCamPos = new THREE.Vector3(physics.x - fx * dist, 1.55, physics.z - fz * dist);
+    targetLookAt = new THREE.Vector3(physics.x + fx * 8.2, 0.90, physics.z + fz * 8.2);
     targetFov = 66 + (physics.nitroActive ? 10 : 0);
   } else {
-    // Câmera do Capô (velocidade pura)
-    targetCamPos = new THREE.Vector3(physics.x + fx * 0.55, 1.48, physics.z + fz * 0.55);
-    targetLookAt = new THREE.Vector3(physics.x + fx * 24, 1.15, physics.z + fz * 24);
+    targetCamPos = new THREE.Vector3(physics.x + fx * 0.55, 1.44, physics.z + fz * 0.55);
+    targetLookAt = new THREE.Vector3(physics.x + fx * 24, 1.10, physics.z + fz * 24);
     targetFov = 72 + (physics.nitroActive ? 8 : 0);
   }
 
   const camLerp = cameraMode === 2 ? 1.0 : Math.min(1, dt * 8.5);
   cameraPos.lerp(targetCamPos, camLerp);
   cameraLook.lerp(targetLookAt, Math.min(1, dt * 12));
-  camera.position.copy(cameraPos);
+  camera.position.set(cameraPos.x + sx, cameraPos.y + sy, cameraPos.z);
   camera.lookAt(cameraLook);
   camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 7);
   camera.updateProjectionMatrix();
 
-  // Atualiza Partículas, Áudio e HUD
   particles.update(dt, physics.x, physics.z, camera);
   audio.updateCarAudio(dt, timeSec, physics, trafficPolice, false);
   hud.update(dt, timeSec, {
@@ -526,7 +601,7 @@ function animate(now) {
     eventManager,
   });
 
-  renderer.render(scene, camera);
+  renderFrame();
 }
 
 requestAnimationFrame(animate);

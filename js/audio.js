@@ -1,38 +1,48 @@
 /**
  * Motor de Áudio 100% offline (Web Audio API):
- * - Som de motor (RB26DETT Skyline, 2JZ Supra, V8 Charger, Rotativo RX-7, Tuner)
- * - Assobio de Turbo + Blow-Off Valve ("Pssshhh!" nas trocas de marcha)
+ * - Som realista de motor (RB26DETT Skyline, 2JZ Supra, V8 Charger, Rotativo RX-7, Tuner)
+ * - Assobio de Turbo + Blow-Off Valve ("Pssshhh!") + Estouro Backfire no escapamento
  * - Chiado de pneu no Drift + Rugido do Nitro NOS + Batidas + Sirene Policial
- * - Rádio com 3 trilhas instrumentais embutidas (incluindo Tributo Tema GTA VI + Tributo NFSU2)
- *   + Suporte a arquivos MP3/WAV/OGG locais do usuário!
+ * - Rádio com 3 trilhas instrumentais ricas:
+ *     1. Flower in a Hurricane — 80s French Electro Tribute (vibe Justice + Tame Impala)
+ *     2. Underground Nights — Tributo NFSU2
+ *     3. Midnight R34 Drift — Synthwave
+ * - Detecção automática de MP3 local em ./musicas/flower-in-a-hurricane.mp3
+ *   + Carregamento via botão "+ MP3" ou Arrastar e Soltar (Drag & Drop) na janela!
  */
 
 const BUILTIN_TRACKS = [
   {
-    id: 'gta6_tribute',
-    title: 'Long Road to Vice (Tributo GTA VI)',
-    artist: 'Rádio Bayview FM • 124 BPM',
-    bpm: 124,
-    // Progressão energética classic-rock / synth-rock inspirada no clima do trailer de GTA 6
-    bass: [57, 57, 57, 57, 62, 62, 64, 64, 57, 57, 57, 57, 54, 54, 52, 52],
+    id: 'flower_hurricane_tribute',
+    title: 'Flower in a Hurricane (Tributo 80s Synth)',
+    artist: 'Vice Radio FM • Estilo Justice / Tame Impala',
+    bpm: 118,
+    // Progressão cinematográfica 80s electro-psych (F#m -> D -> A -> E)
+    bass: [
+      42, 54, 42, 54, 42, 54, 45, 42,
+      38, 50, 38, 50, 38, 50, 40, 38,
+      45, 57, 45, 57, 45, 57, 49, 45,
+      40, 52, 40, 52, 40, 52, 44, 40,
+    ],
     lead: [
-      69, 0, 73, 76, 73, 0, 69, 0,
-      74, 0, 76, 78, 76, 0, 73, 0,
-      69, 73, 76, 81, 78, 76, 73, 0,
-      74, 73, 71, 69, 71, 0, 69, 0,
+      73, 0, 76, 78, 76, 0, 73, 69,
+      74, 0, 76, 78, 81, 0, 78, 0,
+      76, 0, 73, 76, 81, 78, 76, 73,
+      71, 0, 73, 76, 73, 0, 71, 0,
     ],
     chords: [
-      [57, 61, 64], [57, 61, 64], [62, 66, 69], [64, 68, 71],
-      [57, 61, 64], [57, 61, 64], [54, 57, 61], [52, 56, 59],
+      [54, 57, 61, 64], [54, 57, 61, 64],
+      [50, 54, 57, 61], [50, 54, 57, 61],
+      [57, 61, 64, 68], [57, 61, 64, 68],
+      [52, 56, 59, 64], [52, 56, 59, 64],
     ],
-    style: 'rock_synth',
+    style: 'french_electro',
   },
   {
     id: 'nfsu2_tribute',
     title: 'Underground Nights (Tributo NFSU2)',
     artist: 'Bayview Street Beats • 110 BPM',
     bpm: 110,
-    // Groove noturno sombrio estilo Underground 2 (Em / C / D / Bm)
     bass: [40, 0, 40, 43, 45, 0, 43, 40, 36, 0, 36, 38, 38, 0, 43, 42],
     lead: [
       64, 0, 67, 0, 71, 0, 67, 64,
@@ -51,7 +61,6 @@ const BUILTIN_TRACKS = [
     title: 'Midnight R34 Drift (Synthwave)',
     artist: 'Tokyo Bay FM • 130 BPM',
     bpm: 130,
-    // Synthwave / Phonk noturno para drift no Skyline
     bass: [45, 45, 48, 45, 41, 41, 43, 41, 45, 45, 52, 48, 43, 43, 40, 43],
     lead: [
       69, 0, 72, 0, 76, 72, 69, 0,
@@ -76,10 +85,9 @@ export class AudioEngine {
     this.ctx = null;
     this.initialized = false;
     this.muted = false;
-    this.sfxVolume = 0.72;
-    this.musicVolume = 0.48;
+    this.sfxVolume = 0.75;
+    this.musicVolume = 0.50;
 
-    // Nós de efeitos do carro
     this.masterGain = null;
     this.sfxGain = null;
     this.musicGain = null;
@@ -106,20 +114,47 @@ export class AudioEngine {
     this.noiseBuffer = null;
     this.currentEngineType = 'rb26';
 
-    // Estado do Rádio (embutidas + MP3 locais)
     this.tracks = BUILTIN_TRACKS.map(t => ({ ...t, kind: 'builtin' }));
-    this.currentTrackIdx = 0; // Começa no Tributo Tema GTA VI!
+    this.currentTrackIdx = 0;
     this.musicPlaying = true;
     this.seqStep = 0;
     this.seqTimer = 0;
 
-    // Player HTMLAudio para MP3 locais carregados pelo usuário
     this.htmlAudio = new Audio();
     this.htmlAudio.loop = false;
     this.htmlAudio.volume = this.musicVolume;
     this.htmlAudio.addEventListener('ended', () => this.nextTrack());
 
     this.onTrackChange = null;
+    this.checkedLocalFolder = false;
+  }
+
+  // Verifica automaticamente se o usuário colocou o MP3 real em ./musicas/flower-in-a-hurricane.mp3
+  async probeLocalCustomTrack() {
+    if (this.checkedLocalFolder) return;
+    this.checkedLocalFolder = true;
+    const candidates = [
+      { url: './musicas/flower-in-a-hurricane.mp3', title: 'GTA 6 — Flower in a Hurricane', artist: 'MP3 Local (./musicas/)' },
+      { url: './musicas/gta6.mp3', title: 'GTA 6 — Tema Local', artist: 'MP3 Local (./musicas/)' },
+    ];
+    for (const c of candidates) {
+      try {
+        const res = await fetch(c.url, { method: 'HEAD' });
+        if (res.ok) {
+          this.tracks.unshift({
+            id: `folder_${Date.now()}`,
+            kind: 'local',
+            title: c.title,
+            artist: c.artist,
+            url: c.url,
+          });
+          this.selectTrack(0);
+          return;
+        }
+      } catch {
+        // Sem arquivo local na pasta musicas/, segue com o tributo sintetizado
+      }
+    }
   }
 
   init() {
@@ -143,7 +178,6 @@ export class AudioEngine {
     this.musicGain.gain.value = this.musicVolume;
     this.musicGain.connect(this.masterGain);
 
-    // Buffer de ruído branco compartilhado (pneus, nitro, blow-off, bateria)
     const sr = this.ctx.sampleRate;
     this.noiseBuffer = this.ctx.createBuffer(1, sr * 2, sr);
     const data = this.noiseBuffer.getChannelData(0);
@@ -151,7 +185,7 @@ export class AudioEngine {
       data[i] = Math.random() * 2 - 1;
     }
 
-    // 1. Motor (2 osciladores misturados passando por filtro dinâmico)
+    // 1. Motor
     this.engineOsc1 = this.ctx.createOscillator();
     this.engineOsc2 = this.ctx.createOscillator();
     this.engineOsc1.type = 'sawtooth';
@@ -159,7 +193,7 @@ export class AudioEngine {
 
     this.engineFilter = this.ctx.createBiquadFilter();
     this.engineFilter.type = 'lowpass';
-    this.engineFilter.frequency.value = 420;
+    this.engineFilter.frequency.value = 440;
     this.engineFilter.Q.value = 2.8;
 
     this.engineGain = this.ctx.createGain();
@@ -173,17 +207,17 @@ export class AudioEngine {
     this.engineOsc1.start();
     this.engineOsc2.start();
 
-    // 2. Assobio de Turbo (Turbo Spool)
+    // 2. Turbo Spool
     this.turboOsc = this.ctx.createOscillator();
     this.turboOsc.type = 'sine';
-    this.turboOsc.frequency.value = 900;
+    this.turboOsc.frequency.value = 950;
     this.turboGain = this.ctx.createGain();
     this.turboGain.gain.value = 0;
     this.turboOsc.connect(this.turboGain);
     this.turboGain.connect(this.sfxGain);
     this.turboOsc.start();
 
-    // 3. Chiado de Pneus no Drift
+    // 3. Chiado de Pneus
     this.tireNoise = this.ctx.createBufferSource();
     this.tireNoise.buffer = this.noiseBuffer;
     this.tireNoise.loop = true;
@@ -198,13 +232,13 @@ export class AudioEngine {
     this.tireGain.connect(this.sfxGain);
     this.tireNoise.start();
 
-    // 4. Rugido do Nitro NOS
+    // 4. Nitro NOS
     this.nitroNoise = this.ctx.createBufferSource();
     this.nitroNoise.buffer = this.noiseBuffer;
     this.nitroNoise.loop = true;
     this.nitroFilter = this.ctx.createBiquadFilter();
     this.nitroFilter.type = 'bandpass';
-    this.nitroFilter.frequency.value = 480;
+    this.nitroFilter.frequency.value = 520;
     this.nitroFilter.Q.value = 1.2;
     this.nitroGain = this.ctx.createGain();
     this.nitroGain.gain.value = 0;
@@ -225,28 +259,29 @@ export class AudioEngine {
 
     this.initialized = true;
     this.notifyTrackUI();
+    this.probeLocalCustomTrack();
   }
 
   setEngineType(type) {
     this.currentEngineType = type || 'rb26';
   }
 
-  // Som icônico de válvula Blow-Off do Skyline R34 ("Pssshhh / Tsu-tsu-tsu")
-  playBlowOff() {
+  // Blow-Off Valve ("Pssshhh!") + opcional Backfire estalado no escapamento!
+  playBlowOff(withBackfire = false) {
     if (!this.initialized || this.muted) return;
     const now = this.ctx.currentTime;
+
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
-
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(3400, now);
-    filter.frequency.exponentialRampToValueAtTime(1100, now + 0.24);
-    filter.Q.value = 4.2;
+    filter.frequency.setValueAtTime(3600, now);
+    filter.frequency.exponentialRampToValueAtTime(1100, now + 0.25);
+    filter.Q.value = 4.4;
 
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.24, now + 0.025);
+    g.gain.linearRampToValueAtTime(0.24, now + 0.02);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
 
     src.connect(filter);
@@ -254,6 +289,24 @@ export class AudioEngine {
     g.connect(this.sfxGain);
     src.start(now);
     src.stop(now + 0.28);
+
+    // Estouro grave/seco de backfire no escapamento (Skyline R34!)
+    if (withBackfire) {
+      const pop = this.ctx.createBufferSource();
+      pop.buffer = this.noiseBuffer;
+      const pf = this.ctx.createBiquadFilter();
+      pf.type = 'lowpass';
+      pf.frequency.setValueAtTime(520, now);
+      pf.frequency.exponentialRampToValueAtTime(110, now + 0.12);
+      const pg = this.ctx.createGain();
+      pg.gain.setValueAtTime(0.42, now);
+      pg.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      pop.connect(pf);
+      pf.connect(pg);
+      pg.connect(this.sfxGain);
+      pop.start(now);
+      pop.stop(now + 0.16);
+    }
   }
 
   playImpact(strength = 0.6) {
@@ -261,21 +314,18 @@ export class AudioEngine {
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
-
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(600, now);
-    filter.frequency.exponentialRampToValueAtTime(90, now + 0.25);
-
+    filter.frequency.setValueAtTime(620, now);
+    filter.frequency.exponentialRampToValueAtTime(85, now + 0.26);
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(Math.min(0.65, 0.2 + strength * 0.45), now);
+    g.gain.setValueAtTime(Math.min(0.68, 0.2 + strength * 0.48), now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-
     src.connect(filter);
     filter.connect(g);
     g.connect(this.sfxGain);
     src.start(now);
-    src.stop(now + 0.3);
+    src.stop(now + 0.30);
   }
 
   playBeep(freq = 660, duration = 0.14) {
@@ -304,48 +354,44 @@ export class AudioEngine {
       this.nitroGain.gain.setTargetAtTime(0, now, 0.08);
       this.sirenGain.gain.setTargetAtTime(0, now, 0.08);
     } else {
-      // Timbre por tipo de motor
       let baseMult = 1.0;
       let harmMult = 1.5;
       if (this.currentEngineType === 'v8') { baseMult = 0.72; harmMult = 1.25; }
       else if (this.currentEngineType === 'rotary') { baseMult = 1.32; harmMult = 2.0; }
       else if (this.currentEngineType === '2jz') { baseMult = 1.06; harmMult = 1.5; }
       else if (this.currentEngineType === 'vtec') { baseMult = 1.20; harmMult = 1.5; }
-      else { baseMult = 1.02; harmMult = 1.5; } // RB26DETT Skyline!
+      else { baseMult = 1.02; harmMult = 1.5; }
 
       const rpmNorm = Math.max(0, Math.min(1, (physics.rpm - 1000) / 8000));
-      const f1 = (54 + rpmNorm * 195) * baseMult;
+      const f1 = (54 + rpmNorm * 198) * baseMult;
       const f2 = f1 * harmMult;
 
       this.engineOsc1.frequency.setTargetAtTime(f1, now, 0.03);
       this.engineOsc2.frequency.setTargetAtTime(f2, now, 0.03);
-      this.engineFilter.frequency.setTargetAtTime(240 + rpmNorm * 1550 + physics.throttle * 480, now, 0.04);
+      this.engineFilter.frequency.setTargetAtTime(240 + rpmNorm * 1650 + physics.throttle * 520, now, 0.04);
 
       const engVol = 0.08 + physics.throttle * 0.11 + rpmNorm * 0.08;
       this.engineGain.gain.setTargetAtTime(engVol, now, 0.04);
 
-      // Turbo spool (assobio agudo crescente ao acelerar em alto RPM)
-      const turboIntensity = Math.max(0, (rpmNorm - 0.35) * physics.throttle);
-      this.turboOsc.frequency.setTargetAtTime(1100 + rpmNorm * 2600, now, 0.05);
-      this.turboGain.gain.setTargetAtTime(turboIntensity * 0.055, now, 0.06);
+      const turboIntensity = Math.max(0, (rpmNorm - 0.32) * physics.throttle);
+      this.turboOsc.frequency.setTargetAtTime(1120 + rpmNorm * 2650, now, 0.05);
+      this.turboGain.gain.setTargetAtTime(turboIntensity * 0.058, now, 0.06);
 
-      // Blow-off valve nas trocas de marcha ou soltando o pé
-      if (physics.justShiftedUp || physics.justReleasedThrottle) {
-        this.playBlowOff();
+      if (physics.justShiftedUp) {
+        this.playBlowOff(true);
+      } else if (physics.justReleasedThrottle) {
+        this.playBlowOff(false);
       }
 
-      // Chiado de pneu no drift ou frenagem brusca
       const tireIntensity = physics.isDrifting
         ? Math.min(1, (physics.driftAngleDeg - 10) / 35)
         : (physics.handbrake && physics.speedKmh > 25 ? 0.55 : 0);
-      this.tireFilter.frequency.setTargetAtTime(1150 + Math.sin(time * 22) * 160, now, 0.04);
+      this.tireFilter.frequency.setTargetAtTime(1160 + Math.sin(time * 22) * 160, now, 0.04);
       this.tireGain.gain.setTargetAtTime(tireIntensity * 0.14, now, 0.05);
 
-      // Nitro NOS
-      this.nitroGain.gain.setTargetAtTime(physics.nitroActive ? 0.24 : 0, now, 0.05);
-      this.nitroFilter.frequency.setTargetAtTime(physics.nitroActive ? 560 + Math.sin(time * 30) * 110 : 300, now, 0.05);
+      this.nitroGain.gain.setTargetAtTime(physics.nitroActive ? 0.26 : 0, now, 0.05);
+      this.nitroFilter.frequency.setTargetAtTime(physics.nitroActive ? 580 + Math.sin(time * 32) * 120 : 300, now, 0.05);
 
-      // Sirene policial quando em perseguição
       if (policeSystem && policeSystem.chaseActive) {
         const proximity = Math.max(0.08, 1 - policeSystem.nearestPoliceDist / 160);
         const sirenFreq = 620 + Math.sin(time * 6.5) * 260;
@@ -356,7 +402,6 @@ export class AudioEngine {
       }
     }
 
-    // Sequenciador musical das faixas embutidas (quando a faixa atual é builtin e música está tocando)
     this.updateMusicSequencer(dt);
   }
 
@@ -365,7 +410,7 @@ export class AudioEngine {
     const track = this.tracks[this.currentTrackIdx];
     if (!track || track.kind !== 'builtin') return;
 
-    const stepDuration = (60 / track.bpm) / 2; // Colcheia (8th note)
+    const stepDuration = (60 / track.bpm) / 2;
     this.seqTimer += dt;
     if (this.seqTimer >= stepDuration) {
       this.seqTimer -= stepDuration;
@@ -377,72 +422,77 @@ export class AudioEngine {
   triggerMusicStep(track, step) {
     const now = this.ctx.currentTime;
     const stepDur = (60 / track.bpm) / 2;
-
-    // 1. Bateria (Kick, Snare, Hi-Hat)
     const beatInBar = step % 8;
-    const playKick = track.style === 'rock_synth'
-      ? (beatInBar === 0 || beatInBar === 3 || beatInBar === 4)
+
+    // 1. Bateria eletrônica / French Electro gorda
+    const playKick = track.style === 'french_electro'
+      ? (beatInBar === 0 || beatInBar === 2 || beatInBar === 4 || beatInBar === 6) // Four-on-the-floor Justice!
       : (beatInBar === 0 || beatInBar === 4 || (track.style === 'underground' && beatInBar === 6));
     const playSnare = (beatInBar === 2 || beatInBar === 6);
 
     if (playKick) {
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
-      osc.frequency.setValueAtTime(135, now);
-      osc.frequency.exponentialRampToValueAtTime(42, now + 0.12);
-      g.gain.setValueAtTime(0.38, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.frequency.setValueAtTime(145, now);
+      osc.frequency.exponentialRampToValueAtTime(38, now + 0.13);
+      g.gain.setValueAtTime(track.style === 'french_electro' ? 0.42 : 0.36, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
       osc.connect(g);
       g.connect(this.musicGain);
       osc.start(now);
-      osc.stop(now + 0.18);
+      osc.stop(now + 0.20);
     }
 
     if (playSnare) {
       const src = this.ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
       const flt = this.ctx.createBiquadFilter();
-      flt.type = 'highpass';
-      flt.frequency.value = 950;
+      flt.type = 'bandpass';
+      flt.frequency.value = 1400;
       const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.18, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      g.gain.setValueAtTime(0.20, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
       src.connect(flt);
       flt.connect(g);
       g.connect(this.musicGain);
       src.start(now);
-      src.stop(now + 0.14);
+      src.stop(now + 0.18);
     }
 
-    // Hi-hat constante
+    // Hi-hat cintilante
     {
       const src = this.ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
       const flt = this.ctx.createBiquadFilter();
       flt.type = 'highpass';
-      flt.frequency.value = 6200;
+      flt.frequency.value = 6800;
       const g = this.ctx.createGain();
-      g.gain.setValueAtTime(step % 2 === 0 ? 0.055 : 0.03, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+      g.gain.setValueAtTime(step % 2 === 1 ? 0.06 : 0.025, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
       src.connect(flt);
       flt.connect(g);
       g.connect(this.musicGain);
       src.start(now);
-      src.stop(now + 0.05);
+      src.stop(now + 0.055);
     }
 
-    // 2. Baixo
+    // 2. Baixo Analógico (duplo detuned no estilo Justice / French Electro!)
     const bassNote = track.bass[step % track.bass.length];
     if (bassNote > 0) {
+      const freq = midiToFreq(bassNote);
       const osc = this.ctx.createOscillator();
-      osc.type = track.style === 'rock_synth' ? 'sawtooth' : 'triangle';
-      osc.frequency.setValueAtTime(midiToFreq(bassNote - 12), now);
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+
       const flt = this.ctx.createBiquadFilter();
       flt.type = 'lowpass';
-      flt.frequency.value = track.style === 'rock_synth' ? 520 : 340;
+      flt.frequency.setValueAtTime(track.style === 'french_electro' ? 850 : 420, now);
+      flt.frequency.exponentialRampToValueAtTime(220, now + stepDur * 0.9);
+      flt.Q.value = 3.0;
+
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.24, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 0.92);
+      g.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 0.94);
       osc.connect(flt);
       flt.connect(g);
       g.connect(this.musicGain);
@@ -450,40 +500,50 @@ export class AudioEngine {
       osc.stop(now + stepDur);
     }
 
-    // 3. Acordes de guitarra/pad a cada 4 steps
+    // 3. Pads psicodélicos 80s (Tame Impala / Synth-pop com leve chorus/detune)
     if (step % 4 === 0) {
       const chord = track.chords[Math.floor(step / 4) % track.chords.length];
       for (const n of chord) {
-        const osc = this.ctx.createOscillator();
-        osc.type = track.style === 'rock_synth' ? 'sawtooth' : 'triangle';
-        osc.frequency.setValueAtTime(midiToFreq(n), now);
-        const flt = this.ctx.createBiquadFilter();
-        flt.type = 'lowpass';
-        flt.frequency.value = track.style === 'rock_synth' ? 1400 : 950;
-        const g = this.ctx.createGain();
-        g.gain.setValueAtTime(0.055, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 3.6);
-        osc.connect(flt);
-        flt.connect(g);
-        g.connect(this.musicGain);
-        osc.start(now);
-        osc.stop(now + stepDur * 3.8);
+        for (const detune of [-7, 7]) {
+          const osc = this.ctx.createOscillator();
+          osc.type = track.style === 'french_electro' ? 'sawtooth' : 'triangle';
+          osc.frequency.setValueAtTime(midiToFreq(n), now);
+          osc.detune.value = detune;
+
+          const flt = this.ctx.createBiquadFilter();
+          flt.type = 'lowpass';
+          flt.frequency.value = track.style === 'french_electro' ? 1250 : 920;
+
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(0.036, now + 0.08);
+          g.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 3.8);
+
+          osc.connect(flt);
+          flt.connect(g);
+          g.connect(this.musicGain);
+          osc.start(now);
+          osc.stop(now + stepDur * 3.9);
+        }
       }
     }
 
-    // 4. Melodia principal / Riff
+    // 4. Melodia Lead 80s cintilante
     const leadNote = track.lead[step % track.lead.length];
     if (leadNote > 0) {
       const osc = this.ctx.createOscillator();
-      osc.type = track.style === 'synthwave' ? 'square' : 'sawtooth';
+      osc.type = track.style === 'french_electro' ? 'triangle' : 'sawtooth';
       osc.frequency.setValueAtTime(midiToFreq(leadNote), now);
+
       const flt = this.ctx.createBiquadFilter();
       flt.type = 'lowpass';
-      flt.frequency.setValueAtTime(2200, now);
-      flt.frequency.exponentialRampToValueAtTime(750, now + stepDur * 0.9);
+      flt.frequency.setValueAtTime(2600, now);
+      flt.frequency.exponentialRampToValueAtTime(900, now + stepDur * 0.9);
+
       const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.085, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 0.95);
+      g.gain.setValueAtTime(0.095, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 0.96);
+
       osc.connect(flt);
       flt.connect(g);
       g.connect(this.musicGain);
@@ -493,7 +553,6 @@ export class AudioEngine {
   }
 
   // --- Controles do Rádio ---
-
   addLocalMp3Files(fileList) {
     if (!fileList || !fileList.length) return;
     let firstAddedIdx = -1;
@@ -532,13 +591,8 @@ export class AudioEngine {
     this.notifyTrackUI();
   }
 
-  nextTrack() {
-    this.selectTrack(this.currentTrackIdx + 1);
-  }
-
-  prevTrack() {
-    this.selectTrack(this.currentTrackIdx - 1);
-  }
+  nextTrack() { this.selectTrack(this.currentTrackIdx + 1); }
+  prevTrack() { this.selectTrack(this.currentTrackIdx - 1); }
 
   toggleMusic() {
     this.musicPlaying = !this.musicPlaying;
@@ -552,22 +606,12 @@ export class AudioEngine {
 
   toggleMute() {
     this.muted = !this.muted;
-    if (this.masterGain) {
-      this.masterGain.gain.value = this.muted ? 0 : 1;
-    }
+    if (this.masterGain) this.masterGain.gain.value = this.muted ? 0 : 1;
     this.htmlAudio.volume = this.muted ? 0 : this.musicVolume;
     this.notifyTrackUI();
   }
 
-  setMusicVolume(val) {
-    this.musicVolume = Math.max(0, Math.min(1, val));
-    if (this.musicGain) this.musicGain.gain.value = this.musicVolume;
-    this.htmlAudio.volume = this.muted ? 0 : this.musicVolume;
-  }
-
-  getCurrentTrack() {
-    return this.tracks[this.currentTrackIdx];
-  }
+  getCurrentTrack() { return this.tracks[this.currentTrackIdx]; }
 
   notifyTrackUI() {
     if (this.onTrackChange) {

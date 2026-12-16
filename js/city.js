@@ -2,186 +2,265 @@ import * as THREE from '../vendor/three/three.module.min.js';
 import { getGlowTexture } from './car-builder.js';
 
 export const CITY_CONFIG = {
-  gridStep: 150,          // Distância entre centros das avenidas
-  gridLines: [-375, -225, -75, 75, 225, 375], // 6 avenidas N-S e 6 L-O
-  roadWidth: 26,          // Largura total da avenida (espaçosa para drift e ultrapassagem!)
-  sidewalkWidth: 4.5,     // Calçada de cada lado
-  mapHalfSize: 440,       // Limite do anel viário perimetral
+  gridStep: 150,
+  gridLines: [-375, -225, -75, 75, 225, 375],
+  roadWidth: 26,
+  sidewalkWidth: 4.5,
+  mapHalfSize: 440,
 };
 
-// Gera textura de asfalto molhado noturno com marcas de pista
-function createAsphaltTexture() {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
-  const ctx = c.getContext('2d');
+// Gera trio PBR para asfalto molhado realista: albedo + roughnessMap (poças espelhadas!) + bumpMap
+function createWetAsphaltMaps() {
+  const size = 512;
+  const diffC = document.createElement('canvas');
+  const roughC = document.createElement('canvas');
+  diffC.width = roughC.width = size;
+  diffC.height = roughC.height = size;
 
-  // Base cinza bem escuro molhado
-  ctx.fillStyle = '#14171f';
-  ctx.fillRect(0, 0, 512, 512);
+  const dctx = diffC.getContext('2d');
+  const rctx = roughC.getContext('2d');
 
-  // Ruído de granulação do asfalto
-  for (let i = 0; i < 6500; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const v = 16 + Math.floor(Math.random() * 24);
-    ctx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
-    ctx.fillRect(x, y, 2, 2);
+  // Albedo escuro molhado
+  dctx.fillStyle = '#12161e';
+  dctx.fillRect(0, 0, size, size);
+
+  // Roughness base (~0.58 cinza médio = asfalto úmido)
+  rctx.fillStyle = 'rgb(148,148,148)';
+  rctx.fillRect(0, 0, size, size);
+
+  // Micro-granulação do asfalto
+  for (let i = 0; i < 8500; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const v = 14 + Math.floor(Math.random() * 24);
+    dctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+    dctx.fillRect(x, y, 2, 2);
+
+    const rv = 120 + Math.floor(Math.random() * 75);
+    rctx.fillStyle = `rgb(${rv},${rv},${rv})`;
+    rctx.fillRect(x, y, 2, 2);
   }
 
-  // Poças sutis brilhantes (efeito pista úmida NFSU2)
-  for (let i = 0; i < 18; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const r = 20 + Math.random() * 55;
-    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
-    g.addColorStop(0, 'rgba(65,95,140,0.16)');
-    g.addColorStop(1, 'rgba(20,25,35,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+  // Poças d'água refletivas (roughness quase 0 = espelho real de chuva!)
+  for (let i = 0; i < 20; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const r = 24 + Math.random() * 64;
+
+    const rg = rctx.createRadialGradient(x, y, 4, x, y, r);
+    rg.addColorStop(0.0, 'rgb(10,10,10)');   // Poça espelhada!
+    rg.addColorStop(0.65, 'rgb(28,28,28)');
+    rg.addColorStop(1.0, 'rgba(148,148,148,0)');
+    rctx.fillStyle = rg;
+    rctx.beginPath();
+    rctx.arc(x, y, r, 0, Math.PI * 2);
+    rctx.fill();
+
+    const dg = dctx.createRadialGradient(x, y, 4, x, y, r);
+    dg.addColorStop(0.0, 'rgba(12,18,30,0.45)');
+    dg.addColorStop(1.0, 'rgba(12,18,30,0)');
+    dctx.fillStyle = dg;
+    dctx.beginPath();
+    dctx.arc(x, y, r, 0, Math.PI * 2);
+    dctx.fill();
   }
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(36, 36);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  const map = new THREE.CanvasTexture(diffC);
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  for (const t of [map, roughnessMap]) {
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(38, 38);
+  }
+  map.colorSpace = THREE.SRGBColorSpace;
+  return { map, roughnessMap };
 }
 
-// Gera textura de faixa de avenida (linha dupla amarela + faixas tracejadas brancas)
-function createRoadStripeTexture() {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 512;
-  const ctx = c.getContext('2d');
+// Textura de avenida com faixas + roughnessMap molhado (poças nas pistas!)
+function createWetRoadMaps() {
+  const w = 256, h = 512;
+  const diffC = document.createElement('canvas');
+  const roughC = document.createElement('canvas');
+  diffC.width = roughC.width = w;
+  diffC.height = roughC.height = h;
 
-  ctx.fillStyle = '#161a24';
-  ctx.fillRect(0, 0, 256, 512);
+  const dctx = diffC.getContext('2d');
+  const rctx = roughC.getContext('2d');
 
-  // Bordas brancas / guias neon sutis
-  ctx.fillStyle = 'rgba(210, 225, 245, 0.7)';
-  ctx.fillRect(8, 0, 5, 512);
-  ctx.fillRect(243, 0, 5, 512);
+  dctx.fillStyle = '#141822';
+  dctx.fillRect(0, 0, w, h);
+
+  rctx.fillStyle = 'rgb(138,138,138)';
+  rctx.fillRect(0, 0, w, h);
+
+  // Rastro de pneus polido (mais liso nas faixas onde carros passam)
+  for (const lx of [46, 86, 170, 210]) {
+    rctx.fillStyle = 'rgba(65,65,65,0.45)';
+    rctx.fillRect(lx - 10, 0, 20, h);
+  }
+
+  // Poças de chuva brilhantes espalhadas na avenida
+  for (let i = 0; i < 12; i++) {
+    const px = 20 + Math.random() * (w - 40);
+    const py = Math.random() * h;
+    const rx = 14 + Math.random() * 28;
+    const ry = 28 + Math.random() * 55;
+    const rg = rctx.createRadialGradient(px, py, 2, px, py, ry);
+    rg.addColorStop(0.0, 'rgb(8,8,8)');
+    rg.addColorStop(0.7, 'rgb(30,30,30)');
+    rg.addColorStop(1.0, 'rgba(138,138,138,0)');
+    rctx.fillStyle = rg;
+    rctx.beginPath();
+    rctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+    rctx.fill();
+  }
+
+  // Guias laterais brancas + marcas de pista desgastadas realistas
+  dctx.fillStyle = 'rgba(215, 228, 245, 0.72)';
+  dctx.fillRect(7, 0, 5, h);
+  dctx.fillRect(244, 0, 5, h);
 
   // Linha dupla amarela central
-  ctx.fillStyle = '#e6a817';
-  ctx.fillRect(122, 0, 4, 512);
-  ctx.fillRect(130, 0, 4, 512);
+  dctx.fillStyle = '#e8a818';
+  dctx.fillRect(122, 0, 4, h);
+  dctx.fillRect(130, 0, 4, h);
 
-  // Linhas tracejadas de faixa
-  ctx.fillStyle = 'rgba(230, 240, 255, 0.55)';
-  for (let y = 16; y < 512; y += 64) {
-    ctx.fillRect(66, y, 4, 34);
-    ctx.fillRect(186, y, 4, 34);
+  // Faixas tracejadas brancas
+  dctx.fillStyle = 'rgba(235, 244, 255, 0.62)';
+  for (let y = 16; y < h; y += 64) {
+    dctx.fillRect(64, y, 4, 34);
+    dctx.fillRect(188, y, 4, 34);
   }
 
-  // Leve brilho de asfalto úmido
-  for (let i = 0; i < 600; i++) {
-    ctx.fillStyle = 'rgba(130,170,220,0.06)';
-    ctx.fillRect(Math.random() * 256, Math.random() * 512, 3, 18);
+  // Textura fina de grãos
+  for (let i = 0; i < 1400; i++) {
+    const v = 16 + Math.floor(Math.random() * 22);
+    dctx.fillStyle = `rgba(${v},${v + 2},${v + 6},0.45)`;
+    dctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
   }
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  const map = new THREE.CanvasTexture(diffC);
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  return { map, roughnessMap };
 }
 
-// Gera textura de fachada de prédio noturno com janelas acesas
-function createBuildingTexture(seed, accentHex) {
+// Fachada arquitetônica realista com vidro refletivo, vitrines no térreo e janelas iluminadas
+function createRealisticBuildingMaps(seed, accentHex) {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 512;
+  const emC = document.createElement('canvas');
+  c.width = emC.width = 256;
+  c.height = emC.height = 512;
   const ctx = c.getContext('2d');
+  const ectx = emC.getContext('2d');
 
-  const darkTones = ['#0d1220', '#111626', '#151424', '#0f1822', '#171a24'];
-  ctx.fillStyle = darkTones[seed % darkTones.length];
+  const baseTones = ['#121826', '#161c2c', '#191b28', '#111b26', '#1a1e28'];
+  ctx.fillStyle = baseTones[seed % baseTones.length];
   ctx.fillRect(0, 0, 256, 512);
 
-  // Linhas arquitetônicas
-  ctx.fillStyle = 'rgba(255,255,255,0.04)';
-  for (let x = 0; x < 256; x += 32) {
-    ctx.fillRect(x, 0, 2, 512);
-  }
+  ectx.fillStyle = '#000000';
+  ectx.fillRect(0, 0, 256, 512);
 
-  // Janelas acesas aleatórias determinísticas
+  // Pilastras arquitetônicas verticais e lajes horizontais
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  for (let x = 0; x < 256; x += 32) ctx.fillRect(x, 0, 3, 512);
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  for (let y = 0; y < 512; y += 24) ctx.fillRect(0, y, 256, 3);
+
   let s = (seed + 1) * 9301 + 49297;
   const rand = () => {
     s = (s * 9301 + 49297) % 233280;
     return s / 233280;
   };
 
-  const winColors = ['#ffd98c', '#8fd8ff', '#ffe6b3', '#b5ecff', accentHex];
+  const winColors = ['#ffd994', '#a8e4ff', '#ffe8be', '#7ed4ff', '#ffc488', accentHex];
   const cols = 8;
   const rows = 20;
-  const padX = 7;
-  const padY = 7;
+  const padX = 6;
+  const padY = 6;
   const w = (256 - padX * (cols + 1)) / cols;
   const h = (512 - padY * (rows + 1)) / rows;
 
-  for (let r = 1; r < rows - 1; r++) {
-    const floorLitChance = 0.25 + rand() * 0.45;
+  for (let r = 1; r < rows - 2; r++) {
+    const floorLitChance = 0.22 + rand() * 0.45;
     for (let col = 0; col < cols; col++) {
-      const lit = rand() < floorLitChance;
       const wx = padX + col * (w + padX);
       const wy = padY + r * (h + padY);
-      if (lit) {
+      if (rand() < floorLitChance) {
         const wc = winColors[Math.floor(rand() * winColors.length)];
+        const alpha = 0.55 + rand() * 0.45;
         ctx.fillStyle = wc;
-        ctx.globalAlpha = 0.55 + rand() * 0.45;
+        ctx.globalAlpha = alpha;
         ctx.fillRect(wx, wy, w, h);
-        ctx.globalAlpha = 1.0;
+        ectx.fillStyle = wc;
+        ectx.globalAlpha = alpha * 0.9;
+        ectx.fillRect(wx, wy, w, h);
+        ctx.globalAlpha = ectx.globalAlpha = 1.0;
       } else {
-        ctx.fillStyle = '#070a12';
+        ctx.fillStyle = '#070b14';
         ctx.fillRect(wx, wy, w, h);
       }
     }
   }
 
-  // Faixa neon horizontal no topo do prédio
-  ctx.fillStyle = accentHex;
-  ctx.fillRect(0, 4, 256, 8);
+  // Térreo com vitrines comerciais iluminadas (dá muita vida na altura do carro!)
+  ctx.fillStyle = '#0d111a';
+  ctx.fillRect(0, 466, 256, 46);
+  for (let col = 0; col < 4; col++) {
+    const vx = 10 + col * 62;
+    const lit = rand() > 0.25;
+    if (lit) {
+      const vc = col % 2 === 0 ? '#ffe0a8' : accentHex;
+      ctx.fillStyle = vc;
+      ctx.fillRect(vx, 474, 48, 30);
+      ectx.fillStyle = vc;
+      ectx.fillRect(vx, 474, 48, 30);
+    }
+  }
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  // Friso neon no topo do arranha-céu
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(0, 3, 256, 7);
+  ectx.fillStyle = accentHex;
+  ectx.fillRect(0, 3, 256, 7);
+
+  const map = new THREE.CanvasTexture(c);
+  const emissiveMap = new THREE.CanvasTexture(emC);
+  map.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  return { map, emissiveMap };
 }
 
-// Gera outdoor neon luminoso estilo NFSU2
 function createBillboardTexture(title, subtitle, colorHex) {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 192;
   const ctx = c.getContext('2d');
 
-  ctx.fillStyle = '#070a14';
+  ctx.fillStyle = '#050812';
   ctx.fillRect(0, 0, 512, 192);
 
-  // Moldura neon
   ctx.strokeStyle = colorHex;
   ctx.lineWidth = 10;
   ctx.strokeRect(8, 8, 496, 176);
 
-  // Glow interno
   const g = ctx.createLinearGradient(0, 0, 512, 192);
-  g.addColorStop(0, `${colorHex}33`);
+  g.addColorStop(0, `${colorHex}44`);
   g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g;
   ctx.fillRect(14, 14, 484, 164);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 52px sans-serif';
+  ctx.font = 'bold 50px sans-serif';
   ctx.textAlign = 'center';
   ctx.shadowColor = colorHex;
-  ctx.shadowBlur = 20;
+  ctx.shadowBlur = 22;
   ctx.fillText(title, 256, 98);
 
   ctx.fillStyle = colorHex;
-  ctx.font = 'bold 26px monospace';
+  ctx.font = 'bold 25px monospace';
   ctx.fillText(subtitle, 256, 146);
 
   const tex = new THREE.CanvasTexture(c);
@@ -189,82 +268,150 @@ function createBillboardTexture(title, subtitle, colorHex) {
   return tex;
 }
 
+// Constrói uma palmeira estilosa de Bayview / Vice City (tronco curvo + copa tropical)
+function createPalmTreeMesh(trunkMat, leafMat) {
+  const tree = new THREE.Group();
+  const segments = 5;
+  let curY = 0;
+  let curX = 0;
+  for (let i = 0; i < segments; i++) {
+    const rTop = 0.20 - i * 0.022;
+    const rBot = 0.23 - i * 0.022;
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, 1.75, 6), trunkMat);
+    seg.position.set(curX, curY + 0.85, 0);
+    seg.rotation.z = -0.05 * i;
+    tree.add(seg);
+    curY += 1.65;
+    curX += 0.14 * i;
+  }
+
+  // 7 folhas arqueadas no topo
+  const frondGeo = new THREE.ConeGeometry(0.65, 3.6, 4);
+  frondGeo.scale(1, 1, 0.18);
+  frondGeo.translate(0, 1.8, 0);
+  frondGeo.rotateX(Math.PI * 0.62);
+
+  for (let i = 0; i < 7; i++) {
+    const frond = new THREE.Mesh(frondGeo, leafMat);
+    frond.position.set(curX, curY, 0);
+    frond.rotation.y = (i * Math.PI * 2) / 7;
+    tree.add(frond);
+  }
+  return tree;
+}
+
 export function buildNightCity(scene) {
   const cityGroup = new THREE.Group();
-  const colliders = []; // { minX, maxX, minZ, maxZ, type }
+  const colliders = [];
+  const animatedLights = []; // Luzes de topo de prédio + semáforos
   const glowTex = getGlowTexture();
 
-  // 1. Céu noturno com estrelas + lua neon
-  const skyGeo = new THREE.SphereGeometry(1100, 24, 16);
+  // 1. Céu noturno cinematográfico com Lua cheia, nuvens suaves e estrelas
+  const skyGeo = new THREE.SphereGeometry(1150, 28, 18);
   const skyCanvas = document.createElement('canvas');
-  skyCanvas.width = 512;
-  skyCanvas.height = 256;
+  skyCanvas.width = 1024;
+  skyCanvas.height = 512;
   const sctx = skyCanvas.getContext('2d');
-  const sg = sctx.createLinearGradient(0, 0, 0, 256);
-  sg.addColorStop(0.0, '#030612');
-  sg.addColorStop(0.42, '#070d24');
-  sg.addColorStop(0.54, '#161438');
-  sg.addColorStop(0.62, '#22153c');
-  sg.addColorStop(1.0, '#080b14');
+  const sg = sctx.createLinearGradient(0, 0, 0, 512);
+  sg.addColorStop(0.00, '#020510');
+  sg.addColorStop(0.35, '#070f28');
+  sg.addColorStop(0.49, '#16204a');
+  sg.addColorStop(0.55, '#2c1e4f'); // Glow urbano roxo/magenta no horizonte (vibe Vice/Bayview!)
+  sg.addColorStop(0.62, '#13182a');
+  sg.addColorStop(1.00, '#060812');
   sctx.fillStyle = sg;
-  sctx.fillRect(0, 0, 512, 256);
+  sctx.fillRect(0, 0, 1024, 512);
+
   // Estrelas
-  for (let i = 0; i < 320; i++) {
-    const sx = Math.random() * 512;
-    const sy = Math.random() * 120;
-    const sz = Math.random() < 0.15 ? 2 : 1;
-    sctx.fillStyle = `rgba(220,235,255,${0.3 + Math.random() * 0.7})`;
+  for (let i = 0; i < 480; i++) {
+    const sx = Math.random() * 1024;
+    const sy = Math.random() * 225;
+    const sz = Math.random() < 0.18 ? 2 : 1;
+    sctx.fillStyle = `rgba(220,238,255,${0.25 + Math.random() * 0.75})`;
     sctx.fillRect(sx, sy, sz, sz);
   }
+
+  // Nuvens noturnas sutis iluminadas pela cidade
+  for (let i = 0; i < 26; i++) {
+    const cx = Math.random() * 1024;
+    const cy = 150 + Math.random() * 90;
+    const rx = 55 + Math.random() * 110;
+    const ry = 14 + Math.random() * 26;
+    const cg = sctx.createRadialGradient(cx, cy, 4, cx, cy, rx);
+    cg.addColorStop(0, 'rgba(72, 95, 165, 0.22)');
+    cg.addColorStop(1, 'rgba(20, 30, 65, 0)');
+    sctx.fillStyle = cg;
+    sctx.beginPath();
+    sctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    sctx.fill();
+  }
+
+  // Lua cheia realista com halo
+  const moonX = 760, moonY = 128;
+  const mg = sctx.createRadialGradient(moonX, moonY, 8, moonX, moonY, 64);
+  mg.addColorStop(0.0, 'rgba(255,255,255,0.98)');
+  mg.addColorStop(0.24, 'rgba(220,238,255,0.85)');
+  mg.addColorStop(0.50, 'rgba(130,180,255,0.22)');
+  mg.addColorStop(1.0, 'rgba(100,150,255,0)');
+  sctx.fillStyle = mg;
+  sctx.beginPath();
+  sctx.arc(moonX, moonY, 64, 0, Math.PI * 2);
+  sctx.fill();
+
   const skyTex = new THREE.CanvasTexture(skyCanvas);
   skyTex.colorSpace = THREE.SRGBColorSpace;
-  const skyMesh = new THREE.Mesh(
+  cityGroup.add(new THREE.Mesh(
     skyGeo,
     new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
-  );
-  cityGroup.add(skyMesh);
+  ));
 
-  // 2. Chão principal (asfalto úmido contínuo)
-  const asphaltTex = createAsphaltTexture();
+  // 2. Chão principal (Asfalto molhado PBR com poças espelhadas!)
+  const wetAsphalt = createWetAsphaltMaps();
   const groundMat = new THREE.MeshStandardMaterial({
-    map: asphaltTex,
-    roughness: 0.30,
-    metalness: 0.35,
+    map: wetAsphalt.map,
+    roughnessMap: wetAsphalt.roughnessMap,
+    roughness: 0.95, // Multiplicado pelo roughnessMap: poças viram 0.04 (espelho!)
+    metalness: 0.32,
   });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), groundMat);
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = 0;
+  ground.receiveShadow = true;
   cityGroup.add(ground);
 
-  // 3. Avenidas com faixas amarelas e brancas
+  // 3. Avenidas molhadas com faixas e reflexos de poças
   const { gridLines, roadWidth, sidewalkWidth, mapHalfSize } = CITY_CONFIG;
-  const roadTexBase = createRoadStripeTexture();
   const roadLength = mapHalfSize * 2;
+  const roadMaps = createWetRoadMaps();
 
-  // Avenidas Norte-Sul (alinhadas ao eixo Z)
-  const nsTex = roadTexBase.clone();
-  nsTex.needsUpdate = true;
-  nsTex.repeat.set(1, 24);
+  const nsMap = roadMaps.map.clone();
+  const nsRough = roadMaps.roughnessMap.clone();
+  nsMap.needsUpdate = nsRough.needsUpdate = true;
+  nsMap.repeat.set(1, 24);
+  nsRough.repeat.set(1, 24);
   const nsMat = new THREE.MeshStandardMaterial({
-    map: nsTex,
-    roughness: 0.28,
-    metalness: 0.32,
+    map: nsMap,
+    roughnessMap: nsRough,
+    roughness: 0.95,
+    metalness: 0.35,
   });
 
-  // Avenidas Leste-Oeste (alinhadas ao eixo X)
-  const ewTex = roadTexBase.clone();
-  ewTex.needsUpdate = true;
-  ewTex.repeat.set(1, 24);
+  const ewMap = roadMaps.map.clone();
+  const ewRough = roadMaps.roughnessMap.clone();
+  ewMap.needsUpdate = ewRough.needsUpdate = true;
+  ewMap.repeat.set(1, 24);
+  ewRough.repeat.set(1, 24);
   const ewMat = new THREE.MeshStandardMaterial({
-    map: ewTex,
-    roughness: 0.28,
-    metalness: 0.32,
+    map: ewMap,
+    roughnessMap: ewRough,
+    roughness: 0.95,
+    metalness: 0.35,
   });
 
   for (const gx of gridLines) {
     const roadNS = new THREE.Mesh(new THREE.PlaneGeometry(roadWidth, roadLength), nsMat);
     roadNS.rotation.x = -Math.PI / 2;
     roadNS.position.set(gx, 0.015, 0);
+    roadNS.receiveShadow = true;
     cityGroup.add(roadNS);
   }
   for (const gz of gridLines) {
@@ -272,58 +419,99 @@ export function buildNightCity(scene) {
     roadEW.rotation.x = -Math.PI / 2;
     roadEW.rotation.z = Math.PI / 2;
     roadEW.position.set(0, 0.02, gz);
+    roadEW.receiveShadow = true;
     cityGroup.add(roadEW);
   }
 
-  // Cruzamentos limpos (quadrados escuros nos encontros de avenidas)
-  const interMat = new THREE.MeshStandardMaterial({ color: 0x171c26, roughness: 0.28, metalness: 0.32 });
+  // Cruzamentos molhados + Faixas de pedestres sutis + Semáforos reais!
+  const interMat = new THREE.MeshStandardMaterial({
+    color: 0x151a24,
+    roughness: 0.22,
+    metalness: 0.38,
+  });
   const interGeo = new THREE.PlaneGeometry(roadWidth, roadWidth);
-  for (const gx of gridLines) {
-    for (const gz of gridLines) {
+  const trafficLightPoleMat = new THREE.MeshStandardMaterial({ color: 0x202632, metalness: 0.8, roughness: 0.35 });
+  const tlGreenMat = new THREE.MeshStandardMaterial({ color: 0x00ff77, emissive: 0x00ff77, emissiveIntensity: 3.6 });
+  const tlRedMat = new THREE.MeshStandardMaterial({ color: 0xff1e2d, emissive: 0xff1e2d, emissiveIntensity: 3.6 });
+
+  for (let ix = 0; ix < gridLines.length; ix++) {
+    for (let iz = 0; iz < gridLines.length; iz++) {
+      const gx = gridLines[ix];
+      const gz = gridLines[iz];
       const inter = new THREE.Mesh(interGeo, interMat);
       inter.rotation.x = -Math.PI / 2;
       inter.position.set(gx, 0.025, gz);
+      inter.receiveShadow = true;
       cityGroup.add(inter);
+
+      // Semáforos nos cruzamentos centrais (economiza draw calls nas bordas)
+      if (ix > 0 && ix < gridLines.length - 1 && iz > 0 && iz < gridLines.length - 1) {
+        const cornerX = gx + roadWidth * 0.5 + 1.5;
+        const cornerZ = gz + roadWidth * 0.5 + 1.5;
+
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 7.2, 6), trafficLightPoleMat);
+        pole.position.set(cornerX, 3.6, cornerZ);
+        cityGroup.add(pole);
+
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.16, 0.16), trafficLightPoleMat);
+        arm.position.set(cornerX - 3.2, 7.0, cornerZ);
+        cityGroup.add(arm);
+
+        const box = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.15, 0.35), trafficLightPoleMat);
+        box.position.set(cornerX - 5.2, 6.7, cornerZ);
+        cityGroup.add(box);
+
+        const isPhaseA = (ix + iz) % 2 === 0;
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), isPhaseA ? tlGreenMat : tlRedMat);
+        lamp.position.set(cornerX - 5.2, isPhaseA ? 6.4 : 7.0, cornerZ + 0.18);
+        cityGroup.add(lamp);
+      }
     }
   }
 
-  // 4. Quarteirões, Calçadas e Prédios Neon
-  const accentPalette = ['#00d4ff', '#ff2299', '#ff7700', '#00ff88', '#aa44ff', '#ffdd00'];
+  // 4. Quarteirões, Prédios Arquitetônicos PBR, Antenas com luzes piscando e Garagem Central
+  const accentPalette = ['#00d8ff', '#ff22aa', '#ff7700', '#00ff88', '#b044ff', '#ffd000'];
   const buildingMaterials = [];
   for (let i = 0; i < 12; i++) {
-    const tex = createBuildingTexture(i, accentPalette[i % accentPalette.length]);
+    const maps = createRealisticBuildingMaps(i, accentPalette[i % accentPalette.length]);
     buildingMaterials.push(new THREE.MeshStandardMaterial({
-      map: tex,
-      roughness: 0.42,
-      metalness: 0.45,
-      emissive: new THREE.Color(0x111828),
-      emissiveMap: tex,
-      emissiveIntensity: 0.55,
+      map: maps.map,
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: maps.emissiveMap,
+      emissiveIntensity: 1.15, // Janelas e vitrines ganham glow realista no UnrealBloomPass!
+      roughness: 0.32,
+      metalness: 0.58,
     }));
   }
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x10141e, roughness: 0.7, metalness: 0.3 });
-  const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x222836, roughness: 0.65, metalness: 0.2 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x0e131e, roughness: 0.65, metalness: 0.35 });
+  const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x202736, roughness: 0.52, metalness: 0.25 });
+  const beaconMat = new THREE.MeshStandardMaterial({ color: 0xff1122, emissive: 0xff1122, emissiveIntensity: 4.5 });
 
   const billboardSpecs = [
-    { title: 'SKYLINE R34', sub: 'TURBO GARAGE • BAYVIEW', col: '#00d4ff' },
+    { title: 'SKYLINE R34', sub: 'TURBO GARAGE • BAYVIEW', col: '#00d8ff' },
     { title: 'UNDERGROUND', sub: 'CORRIDA NOTURNA • NITRO', col: '#ff22aa' },
     { title: 'NOS EXTREME', sub: 'POTÊNCIA MÁXIMA', col: '#00ff66' },
     { title: 'DRIFT KING', sub: 'DESAFIO DAS DOCAS', col: '#ff7700' },
-    { title: 'VICE NIGHTS', sub: 'FM 106.4 • RÁDIO LOCAL', col: '#cc44ff' },
+    { title: 'VICE NIGHTS', sub: 'FM 106.4 • FLOWER IN A HURRICANE', col: '#cc44ff' },
   ];
-  const billboardMats = billboardSpecs.map(spec => new THREE.MeshBasicMaterial({
-    map: createBillboardTexture(spec.title, spec.sub, spec.col),
-  }));
+  const billboardMats = billboardSpecs.map(spec => {
+    const t = createBillboardTexture(spec.title, spec.sub, spec.col);
+    return new THREE.MeshStandardMaterial({
+      map: t,
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: t,
+      emissiveIntensity: 1.55,
+      roughness: 0.2,
+    });
+  });
 
-  // Espaço entre duas linhas adjacentes da grade: 150m. Avenida ocupa 26m -> bloco útil = 124m
-  const blockClearance = roadWidth * 0.5 + 1.5; // 14.5m do centro da avenida
+  const blockClearance = roadWidth * 0.5 + 1.5;
   let seed = 42;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
 
-  // Posição reservada da Garagem Central (bloco entre x=[-75..75] e z=[-75..75], centro em 0,0)
   for (let ix = 0; ix < gridLines.length - 1; ix++) {
     for (let iz = 0; iz < gridLines.length - 1; iz++) {
       const minX = gridLines[ix] + blockClearance;
@@ -335,35 +523,36 @@ export function buildNightCity(scene) {
       const bw = maxX - minX;
       const bd = maxZ - minZ;
 
-      // Calçada elevada do quarteirão
       const sw = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.28, bd), sidewalkMat);
       sw.position.set(cx, 0.14, cz);
+      sw.receiveShadow = true;
       cityGroup.add(sw);
 
-      // Bloco central (0,0) vira Praça + Garagem Skyline Underground!
+      // Bloco central: Garagem Skyline Underground!
       const isCenterBlock = Math.abs(cx) < 10 && Math.abs(cz) < 10;
       if (isCenterBlock) {
-        // Galpão estiloso da Garagem no lado norte do quarteirão central, deixando pátio aberto ao sul
         const gW = 42, gH = 14, gD = 32;
         const gx = cx;
         const gz = cz - 26;
-        const gMat = new THREE.MeshStandardMaterial({ color: 0x171d2c, roughness: 0.4, metalness: 0.6 });
+        const gMat = new THREE.MeshPhysicalMaterial({ color: 0x151b2a, roughness: 0.3, metalness: 0.7, clearcoat: 0.5 });
         const garageBuilding = new THREE.Mesh(new THREE.BoxGeometry(gW, gH, gD), gMat);
         garageBuilding.position.set(gx, gH * 0.5 + 0.28, gz);
         cityGroup.add(garageBuilding);
 
-        // Letreiro neon da garagem
-        const signMat = new THREE.MeshBasicMaterial({
-          map: createBillboardTexture('GARAGEM', 'SKYLINE UNDERGROUND [G]', '#00ff88'),
+        const signTex = createBillboardTexture('GARAGEM', 'SKYLINE UNDERGROUND [G]', '#00ff88');
+        const signMat = new THREE.MeshStandardMaterial({
+          map: signTex,
+          emissive: new THREE.Color(0xffffff),
+          emissiveMap: signTex,
+          emissiveIntensity: 1.8,
         });
-        const sign = new THREE.Mesh(new THREE.PlaneGeometry(24, 9), signMat);
-        sign.position.set(gx, gH - 2, gz + gD * 0.5 + 0.2);
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(25, 9.2), signMat);
+        sign.position.set(gx, gH - 2, gz + gD * 0.5 + 0.22);
         cityGroup.add(sign);
 
-        // Faixa neon ao redor da garagem
         const trim = new THREE.Mesh(
           new THREE.BoxGeometry(gW + 0.6, 0.55, gD + 0.6),
-          new THREE.MeshBasicMaterial({ color: 0x00ff88 })
+          new THREE.MeshStandardMaterial({ color: 0x00ff88, emissive: 0x00ff88, emissiveIntensity: 2.8 })
         );
         trim.position.set(gx, gH + 0.4, gz);
         cityGroup.add(trim);
@@ -378,31 +567,24 @@ export function buildNightCity(scene) {
         continue;
       }
 
-      // Colisor do miolo interno do quarteirão (prédios recuados da calçada)
       const inset = sidewalkWidth + 2.0;
       const innerW = bw - inset * 2;
       const innerD = bd - inset * 2;
+      const subW = innerW / 2;
+      const subD = innerD / 2;
 
-      // Divide quarteirão em 2x2 prédios variados para silhueta rica de cidade
-      const subCols = 2;
-      const subRows = 2;
-      const subW = innerW / subCols;
-      const subD = innerD / subRows;
-
-      for (let sx = 0; sx < subCols; sx++) {
-        for (let sz = 0; sz < subRows; sz++) {
+      for (let sx = 0; sx < 2; sx++) {
+        for (let sz = 0; sz < 2; sz++) {
           const px = (minX + inset) + (sx + 0.5) * subW;
           const pz = (minZ + inset) + (sz + 0.5) * subD;
 
           const distFromCenter = Math.hypot(px, pz);
-          // Prédios mais altos no centro (Downtown), mais baixos nas bordas (Industrial/Porto)
-          const heightFactor = Math.max(0.35, 1.35 - distFromCenter / 460);
-          const bH = (16 + rand() * 58) * heightFactor;
+          const heightFactor = Math.max(0.38, 1.45 - distFromCenter / 460);
+          const bH = (18 + rand() * 64) * heightFactor;
           const bW = subW * (0.76 + rand() * 0.16);
           const bD = subD * (0.76 + rand() * 0.16);
 
-          const matIdx = Math.floor(rand() * buildingMaterials.length);
-          const bMat = buildingMaterials[matIdx];
+          const bMat = buildingMaterials[Math.floor(rand() * buildingMaterials.length)];
           const mesh = new THREE.Mesh(
             new THREE.BoxGeometry(bW, bH, bD),
             [bMat, bMat, roofMat, roofMat, bMat, bMat]
@@ -410,23 +592,45 @@ export function buildNightCity(scene) {
           mesh.position.set(px, bH * 0.5 + 0.28, pz);
           cityGroup.add(mesh);
 
-          // Faixa neon luminosa no topo dos prédios mais altos
-          if (bH > 32 && rand() > 0.35) {
-            const neonHex = accentPalette[Math.floor(rand() * accentPalette.length)];
-            const strip = new THREE.Mesh(
-              new THREE.BoxGeometry(bW + 0.4, 0.6, bD + 0.4),
-              new THREE.MeshBasicMaterial({ color: neonHex })
+          // Arquitetura escalonada (Setback + Antena de aviação no topo dos arranha-céus!)
+          if (bH > 38) {
+            const topH = 8 + rand() * 14;
+            const topMesh = new THREE.Mesh(
+              new THREE.BoxGeometry(bW * 0.65, topH, bD * 0.65),
+              [bMat, bMat, roofMat, roofMat, bMat, bMat]
             );
-            strip.position.set(px, bH + 0.3, pz);
-            cityGroup.add(strip);
+            topMesh.position.set(px, bH + topH * 0.5 + 0.28, pz);
+            cityGroup.add(topMesh);
+
+            if (rand() > 0.45) {
+              const neonHex = accentPalette[Math.floor(rand() * accentPalette.length)];
+              const strip = new THREE.Mesh(
+                new THREE.BoxGeometry(bW * 0.67, 0.55, bD * 0.67),
+                new THREE.MeshStandardMaterial({ color: neonHex, emissive: neonHex, emissiveIntensity: 3.0 })
+              );
+              strip.position.set(px, bH + topH + 0.35, pz);
+              cityGroup.add(strip);
+            }
+
+            // Antena vermelha piscando no topo
+            if (bH > 54) {
+              const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.22, 12, 6), roofMat);
+              mast.position.set(px, bH + topH + 6, pz);
+              cityGroup.add(mast);
+
+              const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 8), beaconMat);
+              beacon.position.set(px, bH + topH + 12.2, pz);
+              cityGroup.add(beacon);
+              animatedLights.push(beacon);
+            }
           }
 
-          // Outdoors neon em alguns prédios voltados para a rua
-          if (rand() < 0.18) {
+          // Outdoors neon voltados para as avenidas
+          if (rand() < 0.20) {
             const bbMat = billboardMats[Math.floor(rand() * billboardMats.length)];
-            const bb = new THREE.Mesh(new THREE.PlaneGeometry(16, 6.2), bbMat);
+            const bb = new THREE.Mesh(new THREE.PlaneGeometry(17, 6.4), bbMat);
             const faceSide = sz === 0 ? -1 : 1;
-            bb.position.set(px, Math.min(bH * 0.6, 16), pz + faceSide * (bD * 0.5 + 0.3));
+            bb.position.set(px, Math.min(bH * 0.55, 15.5), pz + faceSide * (bD * 0.5 + 0.32));
             if (faceSide < 0) bb.rotation.y = Math.PI;
             cityGroup.add(bb);
           }
@@ -443,101 +647,137 @@ export function buildNightCity(scene) {
     }
   }
 
-  // 5. Postes de iluminação urbana com halos luminosos (InstancedMesh para máxima performance!)
+  // 5. Postes urbanos realistas (mastro + braço horizontal + luminária HDR!) + Palmeiras de Vice/Bayview!
   const polePositions = [];
+  const palmPositions = [];
   for (const gx of gridLines) {
-    for (let z = -mapHalfSize + 30; z <= mapHalfSize - 30; z += 50) {
-      // Evita colocar poste no meio de cruzamentos
-      const nearCross = gridLines.some(gz => Math.abs(z - gz) < roadWidth * 0.72);
+    for (let z = -mapHalfSize + 30; z <= mapHalfSize - 30; z += 48) {
+      const nearCross = gridLines.some(gz => Math.abs(z - gz) < roadWidth * 0.78);
       if (nearCross) continue;
-      polePositions.push({ x: gx - roadWidth * 0.5 - 1.2, z, side: 1 });
-      polePositions.push({ x: gx + roadWidth * 0.5 + 1.2, z, side: -1 });
+      polePositions.push({ x: gx - roadWidth * 0.5 - 1.3, z, side: 1 });
+      polePositions.push({ x: gx + roadWidth * 0.5 + 1.3, z, side: -1 });
+      // Palmeiras intercaladas nas avenidas principais!
+      if (Math.abs(gx) <= 225 && Math.abs(z) % 96 < 48) {
+        palmPositions.push({ x: gx - roadWidth * 0.5 - 3.6, z: z + 22, rot: z * 0.1 });
+        palmPositions.push({ x: gx + roadWidth * 0.5 + 3.6, z: z - 22, rot: -z * 0.1 });
+      }
     }
   }
 
-  const poleGeo = new THREE.CylinderGeometry(0.14, 0.18, 9.5, 6);
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a3140, metalness: 0.7, roughness: 0.4 });
-  const poleInst = new THREE.InstancedMesh(poleGeo, poleMat, polePositions.length);
-  const dummy = new THREE.Object3D();
+  const poleGeo = new THREE.CylinderGeometry(0.11, 0.17, 9.6, 8);
+  const armGeo = new THREE.BoxGeometry(2.4, 0.14, 0.14);
+  const lampGeo = new THREE.BoxGeometry(0.85, 0.16, 0.38);
 
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x242c3c, metalness: 0.85, roughness: 0.32 });
+  const warmLampMat = new THREE.MeshStandardMaterial({ color: 0xffd699, emissive: 0xffaa55, emissiveIntensity: 4.2 });
+  const cyanLampMat = new THREE.MeshStandardMaterial({ color: 0xbbf4ff, emissive: 0x44ddff, emissiveIntensity: 4.2 });
+
+  const poleInst = new THREE.InstancedMesh(poleGeo, poleMat, polePositions.length);
+  const armInst = new THREE.InstancedMesh(armGeo, poleMat, polePositions.length);
+  const warmInst = new THREE.InstancedMesh(lampGeo, warmLampMat, polePositions.length);
+  const cyanInst = new THREE.InstancedMesh(lampGeo, cyanLampMat, polePositions.length);
+
+  const dummy = new THREE.Object3D();
   const warmGlowMat = new THREE.SpriteMaterial({
-    map: glowTex,
-    color: 0xffb86c,
-    transparent: true,
-    opacity: 0.82,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
+    map: glowTex, color: 0xffb86c, transparent: true, opacity: 0.55,
+    blending: THREE.AdditiveBlending, depthWrite: false,
   });
   const cyanGlowMat = new THREE.SpriteMaterial({
-    map: glowTex,
-    color: 0x44d8ff,
-    transparent: true,
-    opacity: 0.78,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
+    map: glowTex, color: 0x44ddff, transparent: true, opacity: 0.52,
+    blending: THREE.AdditiveBlending, depthWrite: false,
   });
 
+  let wIdx = 0, cIdx = 0;
   polePositions.forEach((p, idx) => {
-    dummy.position.set(p.x, 4.75, p.z);
+    dummy.position.set(p.x, 4.8, p.z);
     dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     poleInst.setMatrixAt(idx, dummy.matrix);
 
-    // Adiciona halo luminoso no topo do poste (alternando tons quentes e azulados)
+    dummy.position.set(p.x + p.side * 1.1, 9.5, p.z);
+    dummy.updateMatrix();
+    armInst.setMatrixAt(idx, dummy.matrix);
+
+    dummy.position.set(p.x + p.side * 2.0, 9.38, p.z);
+    dummy.updateMatrix();
     const isCyan = Math.abs(p.x) < 160;
+    if (isCyan) {
+      cyanInst.setMatrixAt(cIdx++, dummy.matrix);
+    } else {
+      warmInst.setMatrixAt(wIdx++, dummy.matrix);
+    }
+
     const sp = new THREE.Sprite(isCyan ? cyanGlowMat : warmGlowMat);
-    sp.position.set(p.x + p.side * 1.4, 9.4, p.z);
-    sp.scale.set(5.2, 5.2, 1);
+    sp.position.set(p.x + p.side * 2.0, 9.3, p.z);
+    sp.scale.set(4.5, 4.5, 1);
     cityGroup.add(sp);
   });
+  warmInst.count = wIdx;
+  cyanInst.count = cIdx;
   poleInst.instanceMatrix.needsUpdate = true;
-  cityGroup.add(poleInst);
+  armInst.instanceMatrix.needsUpdate = true;
+  warmInst.instanceMatrix.needsUpdate = true;
+  cyanInst.instanceMatrix.needsUpdate = true;
+  cityGroup.add(poleInst, armInst, warmInst, cyanInst);
 
-  // 6. Barreiras neon perimetrais ao redor da cidade (Anel Viário)
-  const wallH = 3.2;
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x181f2e, roughness: 0.45, metalness: 0.55 });
-  const neonRailMat = new THREE.MeshBasicMaterial({ color: 0x00ccff });
+  // Palmeiras de Vice City / Bayview ao longo das calçadas
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2e24, roughness: 0.9 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x16422a, roughness: 0.65, metalness: 0.1 });
+  for (const pp of palmPositions) {
+    const palm = createPalmTreeMesh(trunkMat, leafMat);
+    palm.position.set(pp.x, 0.25, pp.z);
+    palm.rotation.y = pp.rot;
+    cityGroup.add(palm);
+  }
+
+  // 6. Guard-rails metálicos com linha neon perimetral
+  const wallH = 3.0;
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x182030, roughness: 0.4, metalness: 0.65 });
+  const neonRailMat = new THREE.MeshStandardMaterial({ color: 0x00d8ff, emissive: 0x00d8ff, emissiveIntensity: 3.0 });
   const wallLen = mapHalfSize * 2 + 8;
 
-  const walls = [
+  for (const wl of [
     { x: 0, z: -mapHalfSize, w: wallLen, d: 4 },
     { x: 0, z:  mapHalfSize, w: wallLen, d: 4 },
     { x: -mapHalfSize, z: 0, w: 4, d: wallLen },
     { x:  mapHalfSize, z: 0, w: 4, d: wallLen },
-  ];
-  for (const wl of walls) {
+  ]) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(wl.w, wallH, wl.d), wallMat);
     m.position.set(wl.x, wallH * 0.5, wl.z);
     cityGroup.add(m);
 
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(wl.w, 0.35, wl.d + 0.2), neonRailMat);
-    rail.position.set(wl.x, wallH + 0.1, wl.z);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(wl.w, 0.26, wl.d + 0.2), neonRailMat);
+    rail.position.set(wl.x, wallH + 0.12, wl.z);
     cityGroup.add(rail);
   }
 
-  // 7. Marcador da Garagem no mundo aberto (anel brilhante verde no pátio central)
+  // 7. Marcador da Garagem no mundo aberto
   const garageSpotPos = new THREE.Vector3(0, 0, 12);
-  const ringGeo = new THREE.RingGeometry(4.5, 5.6, 32);
-  const ringMat = new THREE.MeshBasicMaterial({
+  const ringMat = new THREE.MeshStandardMaterial({
     color: 0x00ff88,
+    emissive: 0x00ff88,
+    emissiveIntensity: 2.5,
     side: THREE.DoubleSide,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.88,
   });
-  const garageRing = new THREE.Mesh(ringGeo, ringMat);
+  const garageRing = new THREE.Mesh(new THREE.RingGeometry(4.5, 5.6, 32), ringMat);
   garageRing.rotation.x = -Math.PI / 2;
   garageRing.position.set(garageSpotPos.x, 0.08, garageSpotPos.z);
   cityGroup.add(garageRing);
 
-  const pillarMat = new THREE.MeshBasicMaterial({
-    color: 0x00ff88,
-    transparent: true,
-    opacity: 0.16,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const garagePillar = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 4.8, 18, 24, 1, true), pillarMat);
+  const garagePillar = new THREE.Mesh(
+    new THREE.CylinderGeometry(4.8, 4.8, 18, 24, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0x00ff88,
+      transparent: true,
+      opacity: 0.14,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
   garagePillar.position.set(garageSpotPos.x, 9, garageSpotPos.z);
   cityGroup.add(garagePillar);
 
@@ -550,9 +790,10 @@ export function buildNightCity(scene) {
     garageRing,
     garagePillar,
     update(time) {
-      const pulse = 0.65 + Math.sin(time * 3.5) * 0.25;
-      ringMat.opacity = pulse;
+      ringMat.opacity = 0.65 + Math.sin(time * 3.5) * 0.25;
       garageRing.rotation.z = time * 0.9;
+      const blink = Math.sin(time * 3.8) > 0.2;
+      beaconMat.emissiveIntensity = blink ? 5.2 : 0.2;
     },
   };
 }
