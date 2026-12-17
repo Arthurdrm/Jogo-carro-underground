@@ -429,11 +429,11 @@ function animate(now) {
     moonLight.target.position.set(cx, 0, cz);
 
     camera.position.set(
-      cx + Math.sin(menuOrbitAngle) * 7.2,
-      2.15 + Math.sin(menuOrbitAngle * 0.7) * 0.35,
-      cz + Math.cos(menuOrbitAngle) * 7.2
+      cx + Math.sin(menuOrbitAngle) * 5.8,
+      1.62 + Math.sin(menuOrbitAngle * 0.7) * 0.25,
+      cz + Math.cos(menuOrbitAngle) * 5.8
     );
-    camera.lookAt(cx, 0.85, cz);
+    camera.lookAt(cx - 0.4, 0.78, cz);
     particles.update(dt, cx, cz, camera);
     renderFrame();
     return;
@@ -566,16 +566,17 @@ function animate(now) {
 
   let targetCamPos, targetLookAt, targetFov;
   if (cameraMode === 0) {
-    const dist = 7.1 + (physics.speedKmh / 240) * 1.4 + (physics.nitroActive ? 1.15 : 0);
-    const height = 2.55 + (physics.speedKmh / 350) * 0.35;
-    const driftShift = -physics.lateralSpeed * 0.09;
+    // Câmera estilo NFS Underground 2: próxima, baixa e imponente!
+    const dist = 5.75 + (physics.speedKmh / 240) * 1.15 + (physics.nitroActive ? 0.95 : 0);
+    const height = 2.02 + (physics.speedKmh / 350) * 0.25;
+    const driftShift = -physics.lateralSpeed * 0.08;
     targetCamPos = new THREE.Vector3(
       physics.x - fx * dist + rx * driftShift,
       height,
       physics.z - fz * dist + rz * driftShift
     );
-    targetLookAt = new THREE.Vector3(physics.x + fx * 6.8, 1.05, physics.z + fz * 6.8);
-    targetFov = 62 + (physics.speedKmh / 300) * 12 + (physics.nitroActive ? 10 : 0);
+    targetLookAt = new THREE.Vector3(physics.x + fx * 6.2, 0.92, physics.z + fz * 6.2);
+    targetFov = 58 + (physics.speedKmh / 300) * 12 + (physics.nitroActive ? 10 : 0);
   } else if (cameraMode === 1) {
     const dist = 5.4 + (physics.nitroActive ? 0.7 : 0);
     targetCamPos = new THREE.Vector3(physics.x - fx * dist, 1.55, physics.z - fz * dist);
