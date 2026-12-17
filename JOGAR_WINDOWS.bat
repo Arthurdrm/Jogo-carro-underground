@@ -1,45 +1,76 @@
 @echo off
+setlocal EnableExtensions
 title Skyline Underground - Edicao Brian R34
 cd /d "%~dp0"
-echo ==========================================
+
+echo ==================================================
 echo    SKYLINE UNDERGROUND - Edicao Brian R34
-echo ==========================================
-echo Iniciando motor local em http://127.0.0.1:8765 ...
-echo (Feche esta janela para encerrar o jogo)
+echo ==================================================
 echo.
 
-set "APP_URL=http://127.0.0.1:8765/"
-set "LAUNCH_CMD=start "" %APP_URL%"
+set "ROOT_DIR=%~dp0"
+if "%ROOT_DIR:~-1%"=="\" set "ROOT_DIR=%ROOT_DIR:~0,-1%"
 
-if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" (
-    set "LAUNCH_CMD=start "" "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" --app=%APP_URL% --start-maximized"
-) else if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" (
-    set "LAUNCH_CMD=start "" "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" --app=%APP_URL% --start-maximized"
-) else if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" (
-    set "LAUNCH_CMD=start "" "%ProgramFiles%\Google\Chrome\Application\chrome.exe" --app=%APP_URL% --start-maximized"
-)
+set "PORT=8765"
+for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command "for($p=8765;$p -le 8785;$p++){try{$l=[System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback,$p);$l.Start();$l.Stop();$p;break}catch{}}" 2^>nul`) do set "PORT=%%P"
 
-where python >nul 2>nul
-if %errorlevel%==0 (
-    %LAUNCH_CMD%
-    python -m http.server 8765 --bind 127.0.0.1
-    goto :eof
-)
+set "APP_URL=http://127.0.0.1:%PORT%/"
+set "SRV_TITLE=SkylineServer_%PORT%"
 
-where py >nul 2>nul
-if %errorlevel%==0 (
-    %LAUNCH_CMD%
-    py -m http.server 8765 --bind 127.0.0.1
-    goto :eof
-)
+set "SRV_TYPE=powershell"
+python -c "import http.server" >nul 2>nul
+if %errorlevel%==0 set "SRV_TYPE=python"
+if not "%SRV_TYPE%"=="python" goto :check_py
+goto :start_server
 
-where node >nul 2>nul
-if %errorlevel%==0 (
-    %LAUNCH_CMD%
-    node -e "const http=require('http'),fs=require('fs'),path=require('path');const m={'.html':'text/html','.css':'text/css','.js':'application/javascript','.json':'application/json','.glb':'model/gltf-binary','.wasm':'application/wasm','.png':'image/png'};http.createServer((q,r)=>{let f=path.join(process.cwd(),q.url==='/'?'index.html':q.url.split('?')[0]);fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);r.end('404');}else{r.writeHead(200,{'Content-Type':m[path.extname(f)]||'application/octet-stream'});r.end(d);}});}).listen(8765,'127.0.0.1',()=>console.log('Rodando em http://127.0.0.1:8765'));"
-    goto :eof
-)
+:check_py
+py -c "import http.server" >nul 2>nul
+if %errorlevel%==0 set "SRV_TYPE=py"
+if not "%SRV_TYPE%"=="py" goto :check_node
+goto :start_server
 
-echo [AVISO] Python ou Node nao encontrado.
-echo Instale Python (python.org) ou Node.js para rodar o jogo.
+:check_node
+node -v >nul 2>nul
+if %errorlevel%==0 set "SRV_TYPE=node"
+
+:start_server
+echo Iniciando motor HTTP [%SRV_TYPE%] na porta %PORT% ...
+if "%SRV_TYPE%"=="python" start "%SRV_TITLE%" /MIN python "%ROOT_DIR%\tools\serve.py" %PORT% "%ROOT_DIR%"
+if "%SRV_TYPE%"=="py" start "%SRV_TITLE%" /MIN py "%ROOT_DIR%\tools\serve.py" %PORT% "%ROOT_DIR%"
+if "%SRV_TYPE%"=="node" start "%SRV_TITLE%" /MIN node "%ROOT_DIR%\tools\serve.cjs" %PORT% "%ROOT_DIR%"
+if "%SRV_TYPE%"=="powershell" start "%SRV_TITLE%" /MIN powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT_DIR%\tools\serve.ps1" -Port %PORT% -Root "%ROOT_DIR%"
+
+powershell -NoProfile -Command "$ok=$false;for($i=0;$i -lt 30;$i++){try{$c=New-Object System.Net.Sockets.TcpClient('127.0.0.1',%PORT%);$c.Close();$ok=$true;break}catch{Start-Sleep -Milliseconds 200}};if(-not $ok){exit 1}"
+if errorlevel 1 goto :server_failed
+
+set "APP_BROWSER="
+if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" set "APP_BROWSER=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
+if not defined APP_BROWSER if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" set "APP_BROWSER=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
+if not defined APP_BROWSER if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" set "APP_BROWSER=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
+if not defined APP_BROWSER if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" set "APP_BROWSER=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
+if not defined APP_BROWSER if exist "%LocalAppData%\Google\Chrome\Application\chrome.exe" set "APP_BROWSER=%LocalAppData%\Google\Chrome\Application\chrome.exe"
+
+if not defined APP_BROWSER goto :fallback_browser
+
+echo Abrindo Skyline Underground em janela dedicada...
+echo (Feche a janela do jogo para encerrar o servidor automaticamente)
+echo.
+start "" /WAIT "%APP_BROWSER%" --app=%APP_URL% --user-data-dir="%LocalAppData%\SkylineUndergroundApp" --new-window --start-maximized
+goto :cleanup
+
+:fallback_browser
+echo Edge/Chrome nao encontrado no caminho padrao. Abrindo no navegador...
+start "" "%APP_URL%"
+echo Pressione qualquer tecla quando terminar de jogar para encerrar o servidor.
+pause >nul
+goto :cleanup
+
+:server_failed
+echo.
+echo [ERRO] Nao foi possivel iniciar o servidor local na porta %PORT%.
+echo Verifique se o firewall/antivirus bloqueou PowerShell, Python ou Node.
 pause
+
+:cleanup
+taskkill /FI "WINDOWTITLE eq %SRV_TITLE%*" /T /F >nul 2>nul
+endlocal
