@@ -91,23 +91,27 @@ export class GarageController {
 
     // Plataforma giratória estilo showroom Underground 2
     const baseDisc = new THREE.Mesh(
-      new THREE.CylinderGeometry(4.4, 4.7, 0.24, 36),
-      new THREE.MeshStandardMaterial({ color: 0x121826, roughness: 0.25, metalness: 0.8 })
+      new THREE.CylinderGeometry(4.4, 4.7, 0.24, 48),
+      new THREE.MeshPhysicalMaterial({ color: 0x10141c, roughness: 0.16, metalness: 0.75, clearcoat: 0.8 })
     );
     baseDisc.position.y = 0.12;
     this.turntableGroup.add(baseDisc);
 
     const rimLight = new THREE.Mesh(
-      new THREE.TorusGeometry(4.5, 0.08, 12, 48),
-      new THREE.MeshBasicMaterial({ color: 0x00d4ff })
+      new THREE.TorusGeometry(4.5, 0.06, 12, 48),
+      new THREE.MeshStandardMaterial({ color: 0x00d4ff, emissive: 0x00d4ff, emissiveIntensity: 2.2 })
     );
     rimLight.rotation.x = Math.PI / 2;
     rimLight.position.y = 0.25;
     this.turntableGroup.add(rimLight);
 
-    const spot = new THREE.PointLight(0xffffff, 18, 22, 1.5);
-    spot.position.set(0, 6.5, 0);
-    this.turntableGroup.add(spot);
+    const spotTop = new THREE.PointLight(0xffffff, 28, 22, 1.4);
+    spotTop.position.set(0, 6.5, 0);
+    this.turntableGroup.add(spotTop);
+
+    const spotSide = new THREE.PointLight(0xaad8ff, 14, 18, 1.5);
+    spotSide.position.set(5, 2.5, 5);
+    this.turntableGroup.add(spotSide);
 
     this.scene.add(this.turntableGroup);
   }

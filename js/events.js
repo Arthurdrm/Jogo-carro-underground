@@ -121,7 +121,7 @@ export class EventManager {
       group.position.set(ev.startTrigger.x, 0, ev.startTrigger.z);
 
       const ring = new THREE.Mesh(
-        new THREE.RingGeometry(4.8, 6.2, 32),
+        new THREE.RingGeometry(4.8, 5.7, 36),
         new THREE.MeshBasicMaterial({
           color: ev.color,
           side: THREE.DoubleSide,
@@ -130,21 +130,21 @@ export class EventManager {
         })
       );
       ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.09;
+      ring.position.y = 0.08;
       group.add(ring);
 
       const pillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(5.0, 5.0, 22, 20, 1, true),
+        new THREE.CylinderGeometry(5.0, 5.0, 6.5, 24, 1, true),
         new THREE.MeshBasicMaterial({
           color: ev.color,
           transparent: true,
-          opacity: 0.14,
+          opacity: 0.06,
           side: THREE.DoubleSide,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         })
       );
-      pillar.position.y = 11;
+      pillar.position.y = 3.25;
       group.add(pillar);
 
       this.scene.add(group);

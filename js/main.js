@@ -32,20 +32,20 @@ scene.fog = new THREE.FogExp2(0x080e22, 0.0024);
 
 // Environment Map PBR noturno: dá reflexos metálicos reais no Skyline, vidros e poças de chuva!
 scene.environment = createNightEnvironment(renderer);
-scene.environmentIntensity = 1.35;
+scene.environmentIntensity = 1.65;
 
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 1400);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.3, 1400);
 
-// Pós-processamento Cinematográfico (Glow Neon Autêntico NFS Underground 2!)
+// Pós-processamento Cinematográfico (Glow Neon Autêntico sem lavar os prédios!)
 const composer = new EffectComposer(renderer);
 const renderPass = new RenderPass(scene, camera);
 composer.addPass(renderPass);
 
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.58, // strength: brilho neon forte sem lavar o HUD/carro
-  0.42, // radius
-  0.88  // threshold: apenas luzes HDR (> 0.88) brilham (lanternas, faróis, neon, janelas!)
+  0.38, // strength calibrado: realça faróis/lanternas/neon com nitidez
+  0.35, // radius
+  0.96  // threshold alto: somente luzes HDR brilham, preservando o realismo das texturas!
 );
 composer.addPass(bloomPass);
 
@@ -54,11 +54,11 @@ composer.addPass(outputPass);
 
 let bloomEnabled = true;
 
-// Iluminação noturna equilibrada + Luz principal com sombra acompanhando o carro
-const hemiLight = new THREE.HemisphereLight(0x7aaeff, 0x1b2238, 0.95);
+// Iluminação noturna fotorrealista + Luz direcional com sombra suave
+const hemiLight = new THREE.HemisphereLight(0x88b4ee, 0x161b26, 0.92);
 scene.add(hemiLight);
 
-const moonLight = new THREE.DirectionalLight(0xcce4ff, 1.45);
+const moonLight = new THREE.DirectionalLight(0xd8eaff, 1.55);
 moonLight.position.set(80, 140, -70);
 moonLight.castShadow = true;
 moonLight.shadow.mapSize.set(1024, 1024);
@@ -73,7 +73,7 @@ moonLight.shadow.bias = -0.0005;
 scene.add(moonLight);
 scene.add(moonLight.target);
 
-const fillLight = new THREE.DirectionalLight(0xff44bb, 0.45);
+const fillLight = new THREE.DirectionalLight(0x4a77b5, 0.55);
 fillLight.position.set(-140, 80, 140);
 scene.add(fillLight);
 
@@ -113,7 +113,7 @@ let cameraMode = 0;
 let cameraPos = new THREE.Vector3(0, 5, 85);
 let cameraLook = new THREE.Vector3(0, 1, 75);
 let cameraShake = 0;
-let menuOrbitAngle = 0.68;
+let menuOrbitAngle = -0.78; // Ângulo inicial 3/4 dianteiro/lateral do Skyline R34!
 let lastCountdownShown = 0;
 
 // --- Controles (Teclado + Gamepad) ---
@@ -242,6 +242,8 @@ function enterGameMode(startAction = 'freeroam') {
 function openGarage() {
   gameMode = 'garage';
   trafficPolice.stopChase();
+  city.garageRing.visible = false;
+  city.garagePillar.visible = false;
   document.getElementById('hud-root').classList.add('hidden');
   document.getElementById('events-modal').classList.add('hidden');
   if (playerCarBuilt) playerCarBuilt.root.visible = false;
@@ -251,6 +253,8 @@ function openGarage() {
 function closeGarage() {
   garage.close();
   gameMode = 'playing';
+  city.garageRing.visible = true;
+  city.garagePillar.visible = true;
   document.getElementById('hud-root').classList.remove('hidden');
   if (playerCarBuilt) playerCarBuilt.root.visible = true;
   physics.reset(0, 42, Math.PI);
