@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three/three.module.min.js';
 import { getGlowTexture } from './car-builder.js';
+import { BUILDING_MODELS, instantiateNormalizedBuildingGLB } from './model-loader.js';
 
 export const CITY_CONFIG = {
   gridStep: 150,
@@ -773,75 +774,35 @@ export function buildNightCity(scene) {
       curb.position.set(cx, 0.10, cz);
       cityGroup.add(curb);
 
-      // --- Quarteirão Central: Oficina/Garagem Realista Skyline Underground ---
+      // --- Quarteirão Central: Edifício-Garagem Real (.glb) Skyline Underground ---
       const isCenterBlock = Math.abs(cx) < 10 && Math.abs(cz) < 10;
       if (isCenterBlock) {
-        const gW = 44, gH = 12.5, gD = 30;
+        const gW = 46, gH = 19, gD = 28;
         const gx = cx;
         const gz = cz - 26;
 
-        const garageWallMat = new THREE.MeshStandardMaterial({ color: 0x1e242e, roughness: 0.55, metalness: 0.45 });
-        const steelMat = new THREE.MeshStandardMaterial({ color: 0x2f3846, roughness: 0.35, metalness: 0.85 });
-
-        const garageBuilding = new THREE.Mesh(new THREE.BoxGeometry(gW, gH, gD), garageWallMat);
-        garageBuilding.position.set(gx, gH * 0.5 + 0.24, gz);
-        cityGroup.add(garageBuilding);
-
-        // Telhado metálico com beiral / marquise frontal
-        const canopy = new THREE.Mesh(new THREE.BoxGeometry(gW + 2.4, 0.7, 5.5), steelMat);
-        canopy.position.set(gx, 6.2, gz + gD * 0.5 + 2.2);
-        cityGroup.add(canopy);
-
-        // 2 Baias / Portões de oficina (uma com textura de interior de oficina iluminado e outra fechada metálica!)
-        const bayCanvas = document.createElement('canvas');
-        bayCanvas.width = 256;
-        bayCanvas.height = 160;
-        const bctx = bayCanvas.getContext('2d');
-        const bg = bctx.createLinearGradient(0, 0, 0, 160);
-        bg.addColorStop(0, '#10141c');
-        bg.addColorStop(0.55, '#1e222b');
-        bg.addColorStop(1, '#2a2e38');
-        bctx.fillStyle = bg;
-        bctx.fillRect(0, 0, 256, 160);
-        // Tubos fluorescentes no teto da oficina
-        bctx.fillStyle = '#e8f6ff';
-        bctx.fillRect(36, 14, 72, 6);
-        bctx.fillRect(148, 14, 72, 6);
-        // Colunas do elevador automotivo e bancada de ferramentas vermelha
-        bctx.fillStyle = '#0c1018';
-        bctx.fillRect(54, 42, 12, 110);
-        bctx.fillRect(188, 42, 12, 110);
-        bctx.fillStyle = '#991b22';
-        bctx.fillRect(16, 108, 34, 44);
-        bctx.fillStyle = '#d4a017';
-        bctx.fillRect(0, 148, 256, 6);
-        const bayTex = new THREE.CanvasTexture(bayCanvas);
-        bayTex.colorSpace = THREE.SRGBColorSpace;
-
-        for (const [bxOff, isOpen] of [[-10, true], [10, false]]) {
-          const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(9.2, 5.2, 0.5), steelMat);
-          doorFrame.position.set(gx + bxOff, 2.8, gz + gD * 0.5 + 0.05);
-          cityGroup.add(doorFrame);
-
-          const bayMat = isOpen
-            ? new THREE.MeshStandardMaterial({ map: bayTex, emissive: 0xffffff, emissiveMap: bayTex, emissiveIntensity: 0.65, roughness: 0.45 })
-            : new THREE.MeshStandardMaterial({ color: 0x181e28, roughness: 0.5, metalness: 0.6 });
-          const bay = new THREE.Mesh(new THREE.BoxGeometry(8.2, 4.6, 0.55), bayMat);
-          bay.position.set(gx + bxOff, 2.6, gz + gD * 0.5 + 0.1);
-          cityGroup.add(bay);
+        const realGarage = instantiateNormalizedBuildingGLB(BUILDING_MODELS.concrete_garage, gW, gH, gD);
+        if (realGarage) {
+          realGarage.position.set(gx, 0.24, gz);
+          cityGroup.add(realGarage);
+        } else {
+          const garageWallMat = new THREE.MeshStandardMaterial({ color: 0x1e242e, roughness: 0.55, metalness: 0.45 });
+          const fallbackG = new THREE.Mesh(new THREE.BoxGeometry(gW, 12, gD), garageWallMat);
+          fallbackG.position.set(gx, 6.24, gz);
+          cityGroup.add(fallbackG);
         }
 
-        // Letreiro realista da Garagem na marquise (limpo e nítido, sem estourar no Bloom!)
+        // Letreiro luminoso limpo da Garagem na fachada frontal
         const signTex = createBillboardTexture('SKYLINE GARAGE', 'TUNING & PERFORMANCE • [G]', '#00e68a');
         const signMat = new THREE.MeshStandardMaterial({
           map: signTex,
           emissive: new THREE.Color(0xffffff),
           emissiveMap: signTex,
-          emissiveIntensity: 0.95,
+          emissiveIntensity: 1.0,
           roughness: 0.25,
         });
         const sign = new THREE.Mesh(new THREE.PlaneGeometry(20, 4.6), signMat);
-        sign.position.set(gx, 9.4, gz + gD * 0.5 + 0.2);
+        sign.position.set(gx, 10.5, gz + gD * 0.5 + 0.35);
         cityGroup.add(sign);
 
         colliders.push({
@@ -852,12 +813,22 @@ export function buildNightCity(scene) {
         continue;
       }
 
-      // --- Prédios Realistas (2x2 por quarteirão, com Pódios, Torres Escalonadas, Torres Octogonais e Rooftop HVAC!) ---
+      // --- Prédios Reais CC0 (.glb) combinando arranha-céus, hotéis, apartamentos e lojas! ---
       const inset = sidewalkWidth + 1.8;
       const innerW = bw - inset * 2;
       const innerD = bd - inset * 2;
       const subW = innerW / 2;
       const subD = innerD / 2;
+
+      const downtownCatalog = [
+        { url: BUILDING_MODELS.glass_skyscraper,    w: 36, h: 92, d: 36 },
+        { url: BUILDING_MODELS.art_deco_skyscraper, w: 34, h: 98, d: 34 },
+        { url: BUILDING_MODELS.modern_office_sky,   w: 38, h: 76, d: 38 },
+        { url: BUILDING_MODELS.hotel_building,      w: 42, h: 48, d: 38 },
+        { url: BUILDING_MODELS.apartment_tower,     w: 38, h: 64, d: 34 },
+        { url: BUILDING_MODELS.movie_theater,       w: 38, h: 36, d: 40 },
+        { url: BUILDING_MODELS.downtown_storefront, w: 44, h: 22, d: 42 },
+      ];
 
       for (let sx = 0; sx < 2; sx++) {
         for (let sz = 0; sz < 2; sz++) {
@@ -865,117 +836,43 @@ export function buildNightCity(scene) {
           const pz = (minZ + inset) + (sz + 0.5) * subD;
 
           const distFromCenter = Math.hypot(px, pz);
-          const heightFactor = Math.max(0.42, 1.50 - distFromCenter / 470);
-          const bH = (22 + rand() * 68) * heightFactor;
-          const bW = subW * (0.78 + rand() * 0.14);
-          const bD = subD * (0.78 + rand() * 0.14);
+          const heightFactor = Math.max(0.55, 1.35 - distFromCenter / 520);
 
-          const bMat = buildingMaterials[Math.floor(rand() * buildingMaterials.length)];
-          const archStyle = rand();
+          // Seleciona prédio adequado à região (arranha-céus no centro, hotéis/lojas/apartamentos espalhados)
+          const poolLimit = distFromCenter < 260 ? 5 : downtownCatalog.length;
+          const specIdx = Math.floor(rand() * poolLimit);
+          const spec = downtownCatalog[specIdx];
+          const bW = Math.min(subW * 0.92, spec.w);
+          const bD = Math.min(subD * 0.92, spec.d);
+          const bH = spec.h * heightFactor * (0.9 + rand() * 0.25);
 
-          // Pódio comercial no térreo (dá base arquitetônica real ao prédio!)
-          const podiumH = 6.2;
-          const podium = new THREE.Mesh(
-            new THREE.BoxGeometry(bW + 1.4, podiumH, bD + 1.4),
-            [bMat, bMat, roofMat, roofMat, bMat, bMat]
-          );
-          podium.position.set(px, podiumH * 0.5 + 0.24, pz);
-          cityGroup.add(podium);
+          const realBuilding = instantiateNormalizedBuildingGLB(spec.url, bW, bH, bD);
+          if (realBuilding) {
+            realBuilding.position.set(px, 0.24, pz);
+            // Gira a fachada principal voltada para fora do quarteirão (de frente para a avenida!)
+            realBuilding.rotation.y = (sz === 0 ? Math.PI : 0) + (sx === 0 ? 0 : Math.PI * 0.5) * (rand() < 0.5 ? 1 : 0);
+            cityGroup.add(realBuilding);
 
-          // Cornija / Marquise sobre o pódio
-          const cornice = new THREE.Mesh(new THREE.BoxGeometry(bW + 2.0, 0.55, bD + 2.0), concreteTrimMat);
-          cornice.position.set(px, podiumH + 0.4, pz);
-          cityGroup.add(cornice);
-
-          if (archStyle < 0.22 && bH > 40) {
-            // Torre Corporativa Octogonal/Chanfrada de Vidro!
-            const towerR = Math.min(bW, bD) * 0.50;
-            const tower = new THREE.Mesh(
-              new THREE.CylinderGeometry(towerR * 0.94, towerR, bH - podiumH, 8),
-              [bMat, roofMat, roofMat]
-            );
-            tower.position.set(px, podiumH + (bH - podiumH) * 0.5 + 0.24, pz);
-            tower.rotation.y = Math.PI / 8;
-            cityGroup.add(tower);
-
-            // Coroa iluminada sutil no topo
-            const crown = new THREE.Mesh(
-              new THREE.CylinderGeometry(towerR * 0.85, towerR * 0.94, 2.2, 8),
-              concreteTrimMat
-            );
-            crown.position.set(px, bH + 1.1, pz);
-            crown.rotation.y = Math.PI / 8;
-            cityGroup.add(crown);
+            // Luz vermelha de aviação no topo dos arranha-céus altos
+            if (bH > 72) {
+              const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), beaconMat);
+              beacon.position.set(px, bH + 0.5, pz);
+              cityGroup.add(beacon);
+            }
           } else {
-            // Torre Principal + Pilares de Canto 3D + Lajes de Recuo
-            const tower = new THREE.Mesh(
-              new THREE.BoxGeometry(bW, bH - podiumH, bD),
+            // Fallback caso o GLB não esteja em cache
+            const bMat = buildingMaterials[Math.floor(rand() * buildingMaterials.length)];
+            const fallback = new THREE.Mesh(
+              new THREE.BoxGeometry(bW, bH, bD),
               [bMat, bMat, roofMat, roofMat, bMat, bMat]
             );
-            tower.position.set(px, podiumH + (bH - podiumH) * 0.5 + 0.24, pz);
-            cityGroup.add(tower);
-
-            // Pilares estruturais 3D nos 4 cantos (dão sombra e volume real à fachada!)
-            for (const cxS of [-1, 1]) {
-              for (const czS of [-1, 1]) {
-                const col = new THREE.Mesh(
-                  new THREE.BoxGeometry(1.1, bH - podiumH, 1.1),
-                  concreteTrimMat
-                );
-                col.position.set(
-                  px + cxS * (bW * 0.5 - 0.3),
-                  podiumH + (bH - podiumH) * 0.5 + 0.24,
-                  pz + czS * (bD * 0.5 - 0.3)
-                );
-                cityGroup.add(col);
-              }
-            }
-
-            // Setback (coroa escalonada nos prédios altos)
-            if (bH > 40) {
-              const topH = 9 + rand() * 14;
-              const topMesh = new THREE.Mesh(
-                new THREE.BoxGeometry(bW * 0.68, topH, bD * 0.68),
-                [bMat, bMat, roofMat, roofMat, bMat, bMat]
-              );
-              topMesh.position.set(px, bH + topH * 0.5 + 0.24, pz);
-              cityGroup.add(topMesh);
-
-              // Equipamento HVAC / Torre de resfriamento + Antena com luz vermelha de aviação
-              const hvac = new THREE.Mesh(new THREE.BoxGeometry(bW * 0.26, 2.2, bD * 0.26), concreteTrimMat);
-              hvac.position.set(px - bW * 0.12, bH + topH + 1.2, pz);
-              cityGroup.add(hvac);
-
-              if (bH > 58) {
-                const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.22, 13, 6), concreteTrimMat);
-                mast.position.set(px, bH + topH + 6.5, pz);
-                cityGroup.add(mast);
-
-                const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), beaconMat);
-                beacon.position.set(px, bH + topH + 13.2, pz);
-                cityGroup.add(beacon);
-              }
-            } else {
-              // Caixas HVAC no topo dos prédios médios
-              const hvac = new THREE.Mesh(new THREE.BoxGeometry(bW * 0.28, 2.0, bD * 0.24), concreteTrimMat);
-              hvac.position.set(px, bH + 1.1, pz);
-              cityGroup.add(hvac);
-            }
-          }
-
-          // Outdoors modernos no pódio voltados para a avenida
-          if (rand() < 0.18) {
-            const bbMat = billboardMats[Math.floor(rand() * billboardMats.length)];
-            const bb = new THREE.Mesh(new THREE.PlaneGeometry(16, 6.0), bbMat);
-            const faceSide = sz === 0 ? -1 : 1;
-            bb.position.set(px, 11.5, pz + faceSide * (bD * 0.5 + 0.85));
-            if (faceSide < 0) bb.rotation.y = Math.PI;
-            cityGroup.add(bb);
+            fallback.position.set(px, bH * 0.5 + 0.24, pz);
+            cityGroup.add(fallback);
           }
 
           colliders.push({
-            minX: px - (bW + 1.4) * 0.5, maxX: px + (bW + 1.4) * 0.5,
-            minZ: pz - (bD + 1.4) * 0.5, maxZ: pz + (bD + 1.4) * 0.5,
+            minX: px - bW * 0.5, maxX: px + bW * 0.5,
+            minZ: pz - bD * 0.5, maxZ: pz + bD * 0.5,
             type: 'building',
           });
         }

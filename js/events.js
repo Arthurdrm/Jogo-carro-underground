@@ -39,7 +39,7 @@ export const EVENT_DEFS = [
     startTrigger: { x: 75, z: -75 },
     startYaw: 0, // Indo para Norte (-Z)
     laps: 2,
-    rivals: ['supra_mk4', 'eclipse_gsx', 's2000'],
+    rivals: ['supra_mk4', 'eclipse_gsx', 'm3_gtr'],
     waypoints: [
       { x: 75, z: -225 },
       { x: -75, z: -225 },
@@ -187,7 +187,7 @@ export class EventManager {
 
     if (def.type === 'sprint' || def.type === 'circuit') {
       // Spawna rivais na grade de largada (evitando repetir o mesmo carro do jogador se possível)
-      const fallbackCars = ['supra_mk4', 'rx7_fd', 'charger_rt', 'eclipse_gsx', 's2000', 'skyline_r34'];
+      const fallbackCars = ['supra_mk4', 'rx7_fd', 'charger_rt', 'eclipse_gsx', 'm3_gtr', 'skyline_r34'];
       const fx = -Math.sin(def.startYaw);
       const fz = -Math.cos(def.startYaw);
       const rx = Math.cos(def.startYaw);

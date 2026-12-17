@@ -1,28 +1,25 @@
 # Skyline Underground — Edição Brian R34
 
-Jogo 3D de corrida noturna estilo **Need for Speed Underground 2**, 100% local e offline (menos de 1 MB no total).
+Jogo 3D de corrida noturna estilo **Need for Speed Underground 2**, 100% local e offline, equipado com **modelos 3D reais (`.glb`)** para carros e edifícios (~59 MB no total, bem abaixo de 100 MB).
 
-## Como Jogar
+## Como Jogar Localmente (Modo App / Janela Dedicada)
 
-1. No terminal, execute:
-   ```bash
-   cd "/home/teste/Área de trabalho/projetos/skyline-underground"
-   ./jogar.sh
-   ```
-2. Ou inicie manualmente com Python:
-   ```bash
-   python3 -m http.server 8765 --bind 127.0.0.1
-   ```
-   E acesse `http://localhost:8765` no navegador (Chrome ou Firefox).
+- **Windows:** extraia a pasta e dê duplo clique em **`JOGAR_WINDOWS.bat`** (abre automaticamente em janela standalone via Edge/Chrome sem barra de navegador).
+- **Linux:**
+  ```bash
+  cd "/home/teste/Área de trabalho/projetos/skyline-underground"
+  ./jogar.sh
+  ```
 
-## Carros Disponíveis
+## Carros Disponíveis (Modelos 3D `.glb` Reais)
 
-- **Nissan Skyline GT-R R34** *(Edição Brian O'Conner — carro principal já desbloqueado)*
+- **Nissan Skyline GT-R R34 C-West** *(Edição Brian O'Conner — 2 Fast 2 Furious)*
 - **Toyota Supra MK4** *(Laranja 2JZ-GTE)*
 - **Mitsubishi Eclipse GSX** *(Verde Neon Tuner)*
-- **Mazda RX-7 FD3S** *(Rotativo Vermelho)*
+- **Mazda RX-7 Widebody** *(KRC Japan Zetsuei)*
 - **Dodge Charger R/T 1970** *(V8 Supercharger do Dom)*
-- **Honda S2000** *(Roadster Rosa da Suki)*
+- **BMW M3 E46 GTR** *(Edição Most Wanted)*
+- **Viatura Policial Nissan GT-R** + **Trânsito NPC**
 
 ## Controles
 
@@ -40,13 +37,7 @@ Jogo 3D de corrida noturna estilo **Need for Speed Underground 2**, 100% local e
 | `R` | Reposicionar carro na avenida |
 | `ESC` | Fechar menus ou cancelar evento |
 
-Também possui suporte automático a controles USB/Bluetooth (Gamepad API).
+## Rádio & Música GTA 6 ("Flower in a Hurricane")
 
-## Rádio e Músicas MP3 Locais
-
-O jogo vem com 3 trilhas instrumentais sintetizadas 100% offline:
-1. **Long Road to Vice (Tributo GTA VI)**
-2. **Underground Nights (Tributo NFSU2)**
-3. **Midnight R34 Drift (Synthwave)**
-
-Você pode clicar no botão **`+ MP3`** no rádio dentro do jogo para adicionar seus próprios arquivos `.mp3`, `.wav` ou `.ogg` locais diretamente na playlist do carro.
+- Faixa #1 embutida: **Flower in a Hurricane (Tributo 80s Synth)** + mais 2 faixas instrumentais offline.
+- Para tocar o arquivo `.mp3` original da sua máquina: **arraste e solte** o MP3 na tela do jogo, clique em **`+ MP3`**, ou salve o arquivo em `musicas/flower-in-a-hurricane.mp3`.

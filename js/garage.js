@@ -53,10 +53,12 @@ export function loadSave() {
         }
       }
     }
+    const sel = mergedConfigs[parsed.selectedCarId] ? parsed.selectedCarId : 'skyline_r34';
     return {
       ...def,
       ...parsed,
-      unlockedCars: Array.from(new Set(['skyline_r34', ...(parsed.unlockedCars || [])])),
+      selectedCarId: sel,
+      unlockedCars: Array.from(new Set(['skyline_r34', ...(parsed.unlockedCars || []).filter(id => mergedConfigs[id])])),
       carConfigs: mergedConfigs,
     };
   } catch {
@@ -302,8 +304,7 @@ export class GarageController {
     addSwatchGroup('Pintura da Carroceria', PAINT_COLORS, cfg.paint, v => { cfg.paint = v; }, true);
     addSwatchGroup('Neon Underglow (NFSU2)', NEON_COLORS, cfg.neon, v => { cfg.neon = v; }, false);
     addSwatchGroup('Cor das Rodas', RIM_COLORS, cfg.rims, v => { cfg.rims = v; }, true);
-    addPillGroup('Estilo / Decalque', LIVERY_STYLES, cfg.livery, v => { cfg.livery = v; });
-    addPillGroup('Aerofólio', SPOILER_STYLES, cfg.spoiler, v => { cfg.spoiler = v; });
+    addPillGroup('Estilo / Pintura', LIVERY_STYLES, cfg.livery, v => { cfg.livery = v; });
 
     // Upgrades de Performance
     const upEl = document.getElementById('garage-upgrades');
